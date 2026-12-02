@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="description" content="CRAV CHICKEN: pollo frito de pechuga real, marinado 12 horas y con una corteza de 11 especias. Pide tu crunch en Pamplona, Madrid, Barcelona y Bilbao.">
+  <meta name="theme-color" content="#f5e3cd">
+  <meta property="og:title" content="CRAV CHICKEN · Pollo frito crujiente">
+  <meta property="og:description" content="Pechuga real, 12 horas de marinado y 11 especias. El crunch que se escucha antes de la primera mordida.">
+  <meta property="og:type" content="website">
+
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="CRAV CHICKEN">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>CRAV CHICKEN · Pollo frito crujiente</title>
+  <link rel="manifest" href="manifest.json">
+</head>
+<body>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
+
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
+  <script src="flutter_bootstrap.js" async></script>
+
+  <!--
+    CRAV CHICKEN · matte del vídeo en web.
+
+    El vídeo original trae fondo blanco y se reproduce dentro de una
+    platform view (fuera del canvas de Flutter), por lo que ColorFiltered no
+    lo alcanza. `mix-blend-mode: multiply` sobre los clips de las platform
+    views funde ese blanco con el beige/cream de la sección. No cambia el
+    hit-testing: los toques y botones siguen funcionando igual.
+  -->
+  <script>
+    (function () {
+      var STYLE_ID = 'crav-video-matte';
+      var CSS = 'flt-clip{mix-blend-mode:multiply}';
+      var tries = 0;
+
+      function inject() {
+        var pane = document.querySelector('flt-glass-pane');
+        var root = pane && pane.shadowRoot;
+        if (!root || root.getElementById(STYLE_ID)) return !!root;
+        var style = document.createElement('style');
+        style.id = STYLE_ID;
+        style.textContent = CSS;
+        root.appendChild(style);
+        return true;
+      }
+
+      function start() {
+        if (inject()) return;
+        var timer = setInterval(function () {
+          if (inject() || ++tries > 100) clearInterval(timer);
+        }, 100);
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', start);
+      } else {
+        start();
+      }
+    })();
+  </script>
+</body>
+</html>

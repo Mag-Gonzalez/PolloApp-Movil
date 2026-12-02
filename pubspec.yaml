@@ -1,0 +1,39 @@
+name: crav_chicken_mobile
+description: "CRAV CHICKEN — pollo frito crujiente. Experiencia móvil y web en Flutter."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.1.0
+  flame: ^1.38.2
+  cupertino_icons: ^1.0.8
+  video_player: ^2.14.1
+  url_launcher: ^6.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/game/
+    - assets/videos/
+    - assets/images/
+    - assets/pollo_frames/
+
+  fonts:
+    - family: MouseMemoirs
+      fonts:
+        - asset: assets/fonts/MouseMemoirs-Regular.ttf
+    - family: Modak
+      fonts:
+        - asset: assets/fonts/Modak-Regular.ttf

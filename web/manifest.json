@@ -1,0 +1,35 @@
+{
+    "name": "CRAV CHICKEN · Pollo frito crujiente",
+    "short_name": "CRAV CHICKEN",
+    "start_url": ".",
+    "display": "standalone",
+    "background_color": "#f5e3cd",
+    "theme_color": "#f5e3cd",
+    "description": "Pollo frito de pechuga real, marinado 12 horas y con una corteza de 11 especias. Pide tu crunch.",
+    "orientation": "portrait-primary",
+    "prefer_related_applications": false,
+    "icons": [
+        {
+            "src": "icons/Icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png"
+        },
+        {
+            "src": "icons/Icon-maskable-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "maskable"
+        },
+        {
+            "src": "icons/Icon-maskable-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "maskable"
+        }
+    ]
+}
