@@ -1,6 +1,6 @@
 import 'dart:ui';
 
-const ink = Color(0xff47272a);
+const ink = Color(0xff3b1f12);
 
 void pixelRect(
   Canvas canvas,
@@ -10,6 +10,7 @@ void pixelRect(
   double h,
   Color color,
 ) {
+  if (w <= 0 || h <= 0) return;
   canvas.drawRect(Rect.fromLTWH(x, y, w, h), Paint()..color = color);
 }
 
@@ -22,11 +23,13 @@ void pixelSprite(
   bool flip = false,
   int scale = 2,
 }) {
+  if (rows.isEmpty) return;
   final width = rows.first.length;
   final paint = Paint()..isAntiAlias = false;
   for (var row = 0; row < rows.length; row++) {
-    for (var col = 0; col < width; col++) {
-      final color = palette[rows[row][col]];
+    final currentRow = rows[row];
+    for (var col = 0; col < width && col < currentRow.length; col++) {
+      final color = palette[currentRow[col]];
       if (color == null) continue;
       paint.color = color;
       final column = flip ? width - 1 - col : col;
@@ -43,102 +46,135 @@ void pixelSprite(
   }
 }
 
-const chicken = [
-  '.......##...',
-  '......#GG#..',
-  '.....#GYG#..',
-  '....#GYYGG#.',
-  '...#GYGYGG#.',
-  '..##WW#WW##.',
-  '..#GW#GW#G#.',
-  '.#GGWGGWWG#.',
-  '.#YGGGGGGG#.',
-  '.#GGY###GG#.',
-  '.#GYYGGYGG#.',
-  '..#GYGYYGG#.',
-  '..#GGGYGG##.',
-  '...#GGGG##..',
-  '....####....',
-];
-
-const chickenPalette = {
-  '#': ink,
-  'G': Color(0xffd78032),
-  'Y': Color(0xfff6b747),
-  'W': Color(0xfffff4d8),
-};
-
+/// Chile enemigo, 10x9 px (se dibuja a escala 2).
 const pepper = [
-  '.......SS.',
-  '......SLS.',
-  '.....RRSS.',
-  '....RHRR#.',
-  '....RHRR#.',
-  '...RHRR#..',
-  '.RRHRR#...',
-  '#RRRR#....',
-  '.####.....',
+  '.......GG.',
+  '......GG..',
+  '.....GG...',
+  '..###G....',
+  '.#RRR#....',
+  '#RRHRR#...',
+  '#RRRRRR#..',
+  '.#RRRRR#..',
+  '..######..',
 ];
 
 const pepperPalette = {
   '#': ink,
-  'R': Color(0xffd33b30),
+  'R': Color(0xffd63031),
   'H': Color(0xffff7852),
-  'S': Color(0xff37523d),
-  'L': Color(0xff719052),
+  'G': Color(0xff2e7d32),
 };
 
+/// Salsa que sale de los bloques, 6x9 px (se dibuja a escala 2).
 const sauce = [
   '..##..',
-  '..#H..',
-  '.####.',
-  '#HRRR#',
-  '#HHHR#',
-  '#HYYR#',
-  '#HRRR#',
-  '#HRRR#',
+  '..#L#.',
+  '.#LLL#',
+  '#LLLL#',
+  '#LWL#.',
+  '#LWL#.',
+  '#LLLL#',
+  '#LLLL#',
   '.####.',
 ];
 
-const saucePalette = {
+const saucePalette = {'#': ink, 'L': Color(0xffd33b30), 'W': Color(0xfffff6e6)};
+
+/// Botella de ketchup, 8x21 px.
+const ketchupBottle = [
+  '...##...',
+  '...SC...',
+  '...SC...',
+  '..#HH#..',
+  '..#LL#..',
+  '.#HLLS#.',
+  '.#HLLS#.',
+  '#HLLLLS#',
+  '#HLWWLS#',
+  '#HWCCWS#',
+  '#HWCCWS#',
+  '#HLWWLS#',
+  '#HLLLLS#',
+  '#HLLLLS#',
+  '#HLLLLS#',
+  '#HLLLLS#',
+  '#HLLLLS#',
+  '#LLLSSS#',
+  '#LSSSSS#',
+  '.#SSSS#.',
+  '..####..',
+];
+
+const ketchupPalette = {
   '#': ink,
-  'H': Color(0xffff7852),
-  'R': Color(0xffbf342d),
-  'Y': Color(0xffffca73),
+  'L': Color(0xffbe452e),
+  'H': Color(0xffe57948),
+  'S': Color(0xff893325),
+  'W': Color(0xffe8c997),
+  'C': Color(0xffa34e31),
 };
 
-void drawBlock(Canvas canvas, Rect block, {required bool used}) {
+const mustardBottle = ketchupBottle;
+
+const mustardPalette = {
+  '#': ink,
+  'L': Color(0xffc28e3b),
+  'H': Color(0xffedb758),
+  'S': Color(0xff936131),
+  'W': Color(0xffe8c997),
+  'C': Color(0xff9e6332),
+};
+
+/// Tarro de encurtidos, 10x11 px.
+const jar = [
+  '...##.....',
+  '..#LL#....',
+  '..####....',
+  '.#LLLL#...',
+  '#LLLLLL#..',
+  '#LYYYYL#..',
+  '#LYYYYL#..',
+  '#LYYYYL#..',
+  '#LYYYYL#..',
+  '#LLLLLL#..',
+  '.######...',
+];
+
+const jarPalette = {'#': ink, 'L': Color(0xffcdb496), 'Y': Color(0xfff2b23c)};
+
+/// Rodaja de limón, 14x10 px.
+const lemon = [
+  '....####......',
+  '..##YYYY##....',
+  '.#YYWWWWYY#...',
+  '#YYWWYYWWYY#..',
+  '#YWWYYYYWWY#..',
+  '#YWWYYYYWWY#..',
+  '#YYWWYYWWYY#..',
+  '.#YYWWWWYY#...',
+  '..##YYYY##....',
+  '....####......',
+];
+
+const lemonPalette = {'#': ink, 'Y': Color(0xfff4d03f), 'W': Color(0xfffff6d5)};
+
+/// Bloque sólido de galleta tostada.
+void drawBrickBlock(Canvas canvas, Rect block) {
   final x = block.left;
   final y = block.top;
-  pixelRect(canvas, x, y, 18, 18, ink);
-  pixelRect(
-    canvas,
-    x + 1,
-    y + 1,
-    16,
-    16,
-    used ? const Color(0xffaa6042) : const Color(0xffd88036),
-  );
-  pixelRect(
-    canvas,
-    x + 2,
-    y + 2,
-    14,
-    13,
-    used ? const Color(0xffba7550) : const Color(0xfffac457),
-  );
-  for (final dx in [2.0, 14.0]) {
-    for (final dy in [2.0, 14.0]) {
-      pixelRect(canvas, x + dx, y + dy, 2, 2, const Color(0xffa75831));
-    }
+  pixelRect(canvas, x, y, block.width, block.height, ink);
+  pixelRect(canvas, x + 1, y + 1, 16, 16, const Color(0xffb57342));
+  pixelRect(canvas, x + 1, y + 1, 16, 2, const Color(0xffdb9d61));
+  pixelRect(canvas, x + 2, y + 15, 14, 2, const Color(0xff864a2e));
+  for (final (dx, dy) in [
+    (4.0, 5.0),
+    (11.0, 5.0),
+    (7.0, 9.0),
+    (13.0, 11.0),
+    (4.0, 13.0),
+  ]) {
+    pixelRect(canvas, x + dx, y + dy, 2, 1, const Color(0xff8c512f));
+    pixelRect(canvas, x + dx + 1, y + dy + 1, 1, 1, const Color(0xffd29558));
   }
-  if (used) return;
-  pixelSprite(
-    canvas,
-    const ['.###.', '#...#', '...#.', '..#..', '.....', '..#..'],
-    const {'#': Color(0xff86452d)},
-    x + 4,
-    y + 3,
-    scale: 2,
-  );
 }

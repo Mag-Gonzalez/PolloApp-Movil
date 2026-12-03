@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/crav_theme.dart';
 import 'crav_game.dart';
+import 'retro_game_hud.dart';
 
 class GameScreen extends StatefulWidget {
   const GameScreen({super.key});
@@ -31,8 +32,20 @@ class _GameScreenState extends State<GameScreen> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.keyP || key == LogicalKeyboardKey.escape) {
+      if (event is KeyDownEvent) _game.togglePause();
+      return KeyEventResult.handled;
+    }
+    if (_game.playerPaused.value) return KeyEventResult.ignored;
     if (_jumpKeys.contains(key)) {
-      if (event is KeyDownEvent) _game.jump();
+      if (event is KeyDownEvent && !_game.keys.any(_jumpKeys.contains)) {
+        _game.jump();
+      }
+      if (event is KeyDownEvent) _game.keys.add(key);
+      if (event is KeyUpEvent) {
+        _game.keys.remove(key);
+        if (!_game.keys.any(_jumpKeys.contains)) _game.releaseJump();
+      }
     } else if (_movementKeys.contains(key)) {
       if (event is KeyUpEvent) {
         _game.keys.remove(key);
@@ -47,7 +60,13 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   void dispose() {
+    _game.flushRecord();
+    _game.run.dispose();
     _game.hud.dispose();
+    _game.showResult.dispose();
+    _game.progress.dispose();
+    _game.activePower.dispose();
+    _game.playerPaused.dispose();
     super.dispose();
   }
 
@@ -61,9 +80,9 @@ class _GameScreenState extends State<GameScreen> {
         if (!focused) _game.clearInput();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xff2e1c21),
+        backgroundColor: const Color(0xff24130f),
         appBar: AppBar(
-          backgroundColor: const Color(0xff2e1c21),
+          backgroundColor: const Color(0xff24130f),
           foregroundColor: CravColors.beige,
           automaticallyImplyLeading: false,
           title: TextButton.icon(
@@ -73,139 +92,118 @@ class _GameScreenState extends State<GameScreen> {
             label: const Text('Volver al inicio'),
           ),
         ),
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              const ratio = CravGame.sceneWidth / CravGame.sceneHeight;
-              final frameWidth = math.min(
-                constraints.maxWidth - 24,
-                math.max(0.0, constraints.maxHeight - 166) * ratio,
-              );
-              return Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                  child: SizedBox(
-                    width: math.min(
-                      constraints.maxWidth - 24,
-                      math.max(290.0, frameWidth),
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ValueListenableBuilder<GameHud>(
-                          valueListenable: _game.hud,
-                          builder: (context, state, _) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Wrap(
-                              alignment: WrapAlignment.spaceBetween,
-                              spacing: 18,
-                              runSpacing: 4,
+        body: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xff2e1a13), Color(0xff190c09)],
+            ),
+          ),
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const ratio = CravGame.sceneWidth / CravGame.sceneHeight;
+                final frameWidth = math.min(
+                  constraints.maxWidth - 24,
+                  math.max(0.0, constraints.maxHeight - 190) * ratio,
+                );
+                return Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                    child: SizedBox(
+                      width: math.min(
+                        constraints.maxWidth - 24,
+                        math.max(290.0, frameWidth),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          RetroGameHud(game: _game),
+                          const SizedBox(height: 5),
+                          _GameFrame(
+                            child: Stack(
+                              fit: StackFit.expand,
                               children: [
-                                _Stat(
-                                  'PUNTOS',
-                                  state.score.toString().padLeft(4, '0'),
+                                GameWidget(
+                                  game: _game,
+                                  autofocus: false,
+                                  loadingBuilder: (_) => const Center(
+                                    child: CircularProgressIndicator(
+                                      color: Color(0xffffd181),
+                                    ),
+                                  ),
                                 ),
-                                _Stat('SALSAS', '${state.sauces}'),
-                                _Stat('VIDAS', '${state.lives}'),
+                                ValueListenableBuilder<bool>(
+                                  valueListenable: _game.playerPaused,
+                                  builder: (context, paused, _) => paused
+                                      ? const ColoredBox(
+                                          color: Color(0x9e21130e),
+                                          child: Center(
+                                            child: RetroPauseLabel(),
+                                          ),
+                                        )
+                                      : const SizedBox.shrink(),
+                                ),
+                                ValueListenableBuilder<bool>(
+                                  valueListenable: _game.showResult,
+                                  builder: (context, showResult, _) {
+                                    if (!showResult) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return _GameOverlay(
+                                      run: _game.run.value,
+                                      hud: _game.hud.value,
+                                      onRestart: _game.restart,
+                                    );
+                                  },
+                                ),
                               ],
                             ),
                           ),
-                        ),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: const Color(0xffb66d47),
-                              width: 3,
-                            ),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(3),
-                            child: AspectRatio(
-                              aspectRatio: ratio,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  GameWidget(
-                                    game: _game,
-                                    autofocus: false,
-                                    loadingBuilder: (_) => const Center(
-                                      child: CircularProgressIndicator(),
-                                    ),
-                                  ),
-                                  ValueListenableBuilder<GameHud>(
-                                    valueListenable: _game.hud,
-                                    builder: (context, state, _) {
-                                      if (!state.won && state.lives > 0) {
-                                        return const SizedBox.shrink();
-                                      }
-                                      return ColoredBox(
-                                        color: const Color(0xdd2e1c21),
-                                        child: Center(
-                                          child: Column(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Text(
-                                                state.won
-                                                    ? '¡Meta alcanzada!'
-                                                    : 'Fin de la partida',
-                                                style: CravTextStyles.display
-                                                    .copyWith(
-                                                      color: CravColors.beige,
-                                                      fontSize: 30,
-                                                    ),
-                                              ),
-                                              FilledButton(
-                                                onPressed: _game.restart,
-                                                child: const Text(
-                                                  'Volver a jugar',
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      );
-                                    },
-                                  ),
-                                ],
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              _Control(
+                                'Izquierda',
+                                Icons.arrow_back,
+                                (down) => _game.left =
+                                    down && !_game.playerPaused.value,
                               ),
+                              const SizedBox(width: 10),
+                              _Control(
+                                'Derecha',
+                                Icons.arrow_forward,
+                                (down) => _game.right =
+                                    down && !_game.playerPaused.value,
+                              ),
+                              const Spacer(),
+                              _Control('Saltar', Icons.arrow_upward, (down) {
+                                if (down) {
+                                  _game.jump();
+                                } else {
+                                  _game.releaseJump();
+                                }
+                              }),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          const Text(
+                            'Flechas o A/D para moverte · Espacio, ↑ o W para saltar',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Color(0xffd9b38c),
+                              fontFamily: 'monospace',
+                              fontSize: 11,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            _Control(
-                              'Izquierda',
-                              Icons.arrow_back,
-                              (down) => _game.left = down,
-                            ),
-                            const SizedBox(width: 10),
-                            _Control(
-                              'Derecha',
-                              Icons.arrow_forward,
-                              (down) => _game.right = down,
-                            ),
-                            const Spacer(),
-                            _Control('Saltar', Icons.arrow_upward, (down) {
-                              if (down) _game.jump();
-                            }),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        const Text(
-                          'Flechas o A/D para moverte · Espacio, ↑ o W para saltar',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: CravColors.beige,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -213,21 +211,96 @@ class _GameScreenState extends State<GameScreen> {
   }
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
+class _GameFrame extends StatelessWidget {
+  const _GameFrame({required this.child});
 
-  final String label;
-  final String value;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      '$label $value',
-      style: const TextStyle(
-        color: Color(0xffffd181),
-        fontFamily: 'monospace',
-        fontSize: 14,
-        fontWeight: FontWeight.bold,
+    const ratio = CravGame.sceneWidth / CravGame.sceneHeight;
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xff2a1610),
+        border: Border.all(color: const Color(0xff6b3a24), width: 4),
+        boxShadow: const [
+          BoxShadow(color: Color(0xaa000000), offset: Offset(0, 5)),
+        ],
+      ),
+      padding: const EdgeInsets.all(4),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border.all(color: const Color(0xffc98a4a), width: 1),
+        ),
+        child: AspectRatio(aspectRatio: ratio, child: child),
+      ),
+    );
+  }
+}
+
+class _GameOverlay extends StatelessWidget {
+  const _GameOverlay({
+    required this.hud,
+    required this.run,
+    required this.onRestart,
+  });
+
+  final GameHud hud;
+  final RunStats run;
+  final VoidCallback onRestart;
+
+  @override
+  Widget build(BuildContext context) {
+    return ColoredBox(
+      color: const Color(0xe624130f),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Container(
+            margin: const EdgeInsets.all(6),
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 5),
+            decoration: BoxDecoration(
+              color: const Color(0xff3a1e16),
+              border: Border.all(color: const Color(0xffc98a4a), width: 3),
+              boxShadow: const [
+                BoxShadow(color: Color(0xaa000000), offset: Offset(0, 4)),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'FIN DE LA PARTIDA',
+                  textAlign: TextAlign.center,
+                  style: CravTextStyles.display.copyWith(
+                    color: CravColors.beige,
+                    fontSize: 26,
+                  ),
+                ),
+                Text(
+                  '${run.meters} m  ·  ${hud.score} puntos  ·  ${hud.sauces} salsas',
+                  style: const TextStyle(color: CravColors.beige, fontSize: 12),
+                ),
+                Text(
+                  '${run.newRecord ? '¡NUEVO RÉCORD!' : 'Récord'}  ${run.record} m',
+                  style: const TextStyle(
+                    color: Color(0xffffd181),
+                    fontSize: 12,
+                  ),
+                ),
+                FilledButton(
+                  onPressed: onRestart,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xffd33b30),
+                    foregroundColor: CravColors.beige,
+                    shape: const RoundedRectangleBorder(),
+                  ),
+                  child: const Text('VOLVER A JUGAR'),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -255,16 +328,26 @@ class _Control extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 15),
             height: 48,
             decoration: BoxDecoration(
-              color: const Color(0xff663630),
-              border: Border.all(color: const Color(0xffb66d47), width: 2),
+              color: const Color(0xff4a2418),
+              border: Border.all(color: const Color(0xffc98a4a), width: 2),
+              boxShadow: const [
+                BoxShadow(color: Color(0xff120907), offset: Offset(0, 3)),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, color: CravColors.beige),
+                Icon(icon, color: const Color(0xffffe0a0)),
                 if (label == 'Saltar') ...[
                   const SizedBox(width: 6),
-                  Text(label, style: const TextStyle(color: CravColors.beige)),
+                  const Text(
+                    'Saltar',
+                    style: TextStyle(
+                      color: Color(0xffffe0a0),
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                 ],
               ],
             ),
