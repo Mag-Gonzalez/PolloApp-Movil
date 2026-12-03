@@ -9,19 +9,19 @@ enum AdventureWorld {
     BossAttack.wave,
   ),
   forest(
-    'Bosque de vegetales',
+    'Jardín de plantas carnívoras',
     'Guardián Vegetal',
     Color(0xffa9e6a1),
     BossAttack.roots,
   ),
   volcano(
-    'Volcán picante',
+    'Océano de salsa',
     'Don Picante',
     Color(0xffff8970),
     BossAttack.embers,
   ),
   ice(
-    'Reino congelado',
+    'Montaña congelada',
     'Helado Colosal',
     Color(0xffa8e4ff),
     BossAttack.icicles,
@@ -33,7 +33,7 @@ enum AdventureWorld {
     BossAttack.sweep,
   ),
   night(
-    'Islas nocturnas',
+    'Fortaleza nocturna',
     'Aceituna Oscura',
     Color(0xffb7a3ef),
     BossAttack.dive,
@@ -209,20 +209,41 @@ class ArenaBoss {
   Rect get exit => Rect.fromLTWH(start + 350, -200, 12, 383);
   bool get cleared => phase == BossPhase.defeated;
   bool get active => phase != BossPhase.waiting && !cleared;
+  bool get isValleyLevelOne => world == AdventureWorld.valley && level == 1;
   BossAttack get pattern => level > 6 && _turn.isEven
       ? BossAttack.values[(world.attack.index + 2) % BossAttack.values.length]
       : world.attack;
 
-  double get warningTime => .83 - math.min(.19, ((level - 1) ~/ 6) * .045);
+  double get warningTime =>
+      isValleyLevelOne ? 1.15 : .83 - math.min(.19, ((level - 1) ~/ 6) * .045);
   double get attackTime => switch (pattern) {
-    BossAttack.wave => 1.15,
+    BossAttack.wave => isValleyLevelOne ? 2.2 : 1.15,
     BossAttack.roots => .78,
     BossAttack.embers => 1.35,
     BossAttack.icicles => .90,
     BossAttack.sweep => 1.15,
     BossAttack.dive => 1.13,
   };
+  double get exposedTime => isValleyLevelOne ? 7.2 : 2.45;
   double get attackProgress => (elapsed / attackTime).clamp(0.0, 1.0);
+
+  Rect? get _warningPlatform {
+    if (!isValleyLevelOne ||
+        phase != BossPhase.warning && phase != BossPhase.attack) {
+      return null;
+    }
+    const platforms = [
+      Rect.fromLTWH(69, 154, 49, 9),
+      Rect.fromLTWH(137, 132, 49, 9),
+      Rect.fromLTWH(205, 111, 49, 9),
+      Rect.fromLTWH(273, 133, 49, 9),
+    ];
+    return platforms[_turn % platforms.length].shift(Offset(start, 0));
+  }
+
+  bool willCollapse(Rect platform) => _warningPlatform == platform;
+  bool isCollapsing(Rect platform) =>
+      phase == BossPhase.attack && _warningPlatform == platform;
 
   String get instruction => switch (pattern) {
     BossAttack.wave => 'Salta la onda',
@@ -259,6 +280,9 @@ class ArenaBoss {
     switch (pattern) {
       case BossAttack.wave:
         yield Rect.fromLTWH(center - 214 * t, 172, 20, 11);
+        if (isValleyLevelOne) {
+          yield Rect.fromLTWH(center + 214 * t - 20, 172, 20, 11);
+        }
       case BossAttack.roots:
         if (t < .73) yield Rect.fromLTWH(targetX - 14, 155, 28, 28);
       case BossAttack.embers:
@@ -298,7 +322,7 @@ class ArenaBoss {
       case BossPhase.attack:
         if (elapsed >= attackTime) _enter(BossPhase.exposed);
       case BossPhase.exposed:
-        if (elapsed >= 2.45) _telegraph(player);
+        if (elapsed >= exposedTime) _telegraph(player);
       case BossPhase.hurt:
         if (elapsed >= .62) _telegraph(player);
       case BossPhase.defeated:

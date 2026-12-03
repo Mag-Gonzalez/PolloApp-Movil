@@ -1,11 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flame/game.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/crav_theme.dart';
+import 'adventure.dart';
 import 'crav_game.dart';
+import 'endless_course.dart';
 import 'retro_game_hud.dart';
 
 class GameScreen extends StatefulWidget {
@@ -29,6 +32,10 @@ class _GameScreenState extends State<GameScreen> {
     LogicalKeyboardKey.keyA,
     LogicalKeyboardKey.keyD,
   };
+  static final _crouchKeys = {
+    LogicalKeyboardKey.arrowDown,
+    LogicalKeyboardKey.keyS,
+  };
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
@@ -47,6 +54,12 @@ class _GameScreenState extends State<GameScreen> {
         if (!_game.keys.any(_jumpKeys.contains)) _game.releaseJump();
       }
     } else if (_movementKeys.contains(key)) {
+      if (event is KeyUpEvent) {
+        _game.keys.remove(key);
+      } else {
+        _game.keys.add(key);
+      }
+    } else if (_crouchKeys.contains(key)) {
       if (event is KeyUpEvent) {
         _game.keys.remove(key);
       } else {
@@ -85,6 +98,61 @@ class _GameScreenState extends State<GameScreen> {
           backgroundColor: const Color(0xff24130f),
           foregroundColor: CravColors.beige,
           automaticallyImplyLeading: false,
+          actions: [
+            if (kDebugMode)
+              PopupMenuButton<int>(
+                tooltip: 'Modo de desarrollo',
+                icon: const Icon(Icons.bug_report_outlined),
+                onSelected: (selection) {
+                  if (selection >= 1000) {
+                    _game.debugStartAtLevelOneSegment(selection - 1000);
+                  } else if (selection < 0) {
+                    _game.debugStartAtTemplate(-selection - 1);
+                  } else {
+                    _game.debugStartAt(
+                      selection ~/ 10 + 1,
+                      phase: selection % 10,
+                    );
+                  }
+                },
+                itemBuilder: (context) => [
+                  for (var i = 0; i < AdventureWorld.values.length; i++)
+                    for (var phase = 0; phase <= 6; phase++)
+                      PopupMenuItem(
+                        value: i * 10 + phase,
+                        child: Text(
+                          '${AdventureWorld.values[i].label} · ${switch (phase) {
+                            0 => 'segmento base',
+                            1 => 'recorrido firma',
+                            2 => 'combinación',
+                            3 => 'puzzle',
+                            4 => 'puzzle temporizado',
+                            5 => 'recuperación',
+                            _ => 'jefe ${AdventureWorld.values[i].bossName}',
+                          }}',
+                        ),
+                      ),
+                  for (var i = 0; i < SegmentPlan.levelOne.length; i++)
+                    PopupMenuItem(
+                      value: 1000 + i,
+                      child: Text(
+                        'Valle · ${i + 1}: ${SegmentPlan.levelOne[i].sectionTitle ?? SegmentPlan.levelOne[i].routeLabel ?? SegmentPlan.levelOne[i].kind.name}',
+                      ),
+                    ),
+                  PopupMenuItem(
+                    value: 1000 + SegmentPlan.levelOne.length,
+                    child: const Text('Valle · Jefe Rey Hamburguesa'),
+                  ),
+                  for (var i = 0; i < SegmentPlan.catalog.length; i++)
+                    PopupMenuItem(
+                      value: -i - 1,
+                      child: Text(
+                        'Plantilla ${SegmentPlan.catalog[i].kind.name} ${i + 1}',
+                      ),
+                    ),
+                ],
+              ),
+          ],
           title: TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: CravColors.beige),
             onPressed: () => Navigator.of(context).pop(),
@@ -178,6 +246,12 @@ class _GameScreenState extends State<GameScreen> {
                                     down && !_game.playerPaused.value,
                               ),
                               const Spacer(),
+                              _Control(
+                                'Agacharse',
+                                Icons.south,
+                                _game.setCrouch,
+                              ),
+                              const SizedBox(width: 8),
                               _Control('Saltar', Icons.arrow_upward, (down) {
                                 if (down) {
                                   _game.jump();
@@ -189,7 +263,7 @@ class _GameScreenState extends State<GameScreen> {
                           ),
                           const SizedBox(height: 10),
                           const Text(
-                            'Flechas o A/D para moverte · Espacio, ↑ o W para saltar',
+                            '←/→ o A/D moverse · ↓ o S agacharse · Espacio/↑/W saltar',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: Color(0xffd9b38c),

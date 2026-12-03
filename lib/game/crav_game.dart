@@ -47,16 +47,18 @@ class CravGame extends FlameGame {
   static const _openingWidth = 1168.0;
   static const _pixelsPerMeter = 4.0;
   static const _stageLength = 7;
+  static const _levelOneBossIndex = SegmentPlan.levelOneBossIndex;
+  static const _endlessStartIndex = _levelOneBossIndex + 1;
   static const _retreat = SegmentPlan.width * 2;
   static const _floor = 183.0;
   static const _tile = 18.0;
-  static const _playerWidth = 16.0;
-  static const _playerHeight = 42.0;
+  static const _playerWidth = PlayerKinematics.width;
+  static const _standingPlayerHeight = PlayerKinematics.height;
   static const _burger = Rect.fromLTWH(182, 130, 86, 53);
 
   static const _firstCheckpoint = 805.0;
   static const _openingGate = 1151.0;
-  static const _fixedStep = 1 / 120;
+  static const _fixedStep = PlayerKinematics.step;
   static const _boost = Rect.fromLTWH(954, 143, 19, 2);
   static const _secret = Rect.fromLTWH(553, 61, 12, 18);
 
@@ -95,6 +97,7 @@ class CravGame extends FlameGame {
   final keys = <LogicalKeyboardKey>{};
   bool left = false;
   bool right = false;
+  bool crouch = false;
   bool reducedMotion = false;
   bool _jumpHeld = false;
   double _jumpBuffer = 0;
@@ -176,7 +179,7 @@ class CravGame extends FlameGame {
     ..filterQuality = FilterQuality.none
     ..isAntiAlias = false;
   double _x = _startX;
-  double _y = _floor - _playerHeight;
+  double _y = _floor - _standingPlayerHeight;
   double _vy = 0;
   double _vx = 0;
   double _accumulator = 0;
@@ -188,10 +191,12 @@ class CravGame extends FlameGame {
   bool _variableJump = false;
   bool _secretFound = false;
   bool _boostLatched = false;
+  bool _springLatched = false;
   double _immunity = 0;
   double _hurtTimer = 0;
   double _landTime = 0;
   bool _grounded = true;
+  bool _isCrouched = false;
   bool _facingRight = true;
 
   Iterable<Rect> get _solids sync* {
@@ -262,6 +267,8 @@ class CravGame extends FlameGame {
     _jumpBuffer = .12;
   }
 
+  void setCrouch(bool pressed) => crouch = pressed;
+
   void releaseJump() => _jumpHeld = false;
 
   void togglePause() {
@@ -278,6 +285,7 @@ class CravGame extends FlameGame {
   void clearInput() {
     keys.clear();
     left = right = _jumpHeld = false;
+    crouch = false;
     _jumpBuffer = 0;
   }
 
@@ -302,10 +310,11 @@ class CravGame extends FlameGame {
       resumeEngine();
       playerPaused.value = false;
     }
+    _isCrouched = false;
     _y = _floor - _playerHeight;
     _vx = _vy = _immunity = _hurtTimer = _landTime = 0;
     _accumulator = _coyote = _cameraX = _cameraY = _powerTime = 0;
-    _variableJump = _secretFound = _boostLatched = false;
+    _variableJump = _secretFound = _boostLatched = _springLatched = false;
     _activePower = null;
     activePower.value = null;
     _grounded = _facingRight = true;
@@ -373,45 +382,69 @@ class CravGame extends FlameGame {
     while (_openingWidth + _nextChunk * SegmentPlan.width < ahead &&
         (_pendingArena?.cleared ?? true)) {
       final meters = ((_furthest - _startX) / _pixelsPerMeter).floor();
-      final difficulty = CourseGenerator.difficulty(meters);
       final index = _nextChunk++;
-      final phase = index % _stageLength;
-      final level = index ~/ _stageLength + 1;
+      final inLevelOne = index < SegmentPlan.levelOne.length;
+      final levelOneBoss = index == _levelOneBossIndex;
+      final endlessIndex = index - _endlessStartIndex;
+      final phase = inLevelOne
+          ? index
+          : levelOneBoss
+          ? _stageLength - 1
+          : endlessIndex % _stageLength;
+      final level = index <= _levelOneBossIndex
+          ? 1
+          : 2 + endlessIndex ~/ _stageLength;
       final world =
           AdventureWorld.values[(level - 1) % AdventureWorld.values.length];
+      final difficulty = inLevelOne ? 1 : CourseGenerator.difficulty(meters);
       final start = _openingWidth + index * SegmentPlan.width;
-      final puzzle = switch (phase) {
-        3 => SegmentPuzzle(
-          PuzzleKind.values[(level - 1 + _puzzleOffset) % 4],
-          start,
-        ),
-        4 => SegmentPuzzle(
-          level.isOdd ? PuzzleKind.timed : PuzzleKind.secret,
-          start,
-        ),
-        _ => null,
-      };
-      final boss = phase == 6 ? ArenaBoss(world, start, level) : null;
+      final plan = inLevelOne
+          ? SegmentPlan.levelOne[index]
+          : levelOneBoss
+          ? SegmentPlan.valleyArena
+          : null;
+      final puzzle = plan?.puzzleKind != null
+          ? SegmentPuzzle(plan!.puzzleKind!, start)
+          : switch (phase) {
+              3 => SegmentPuzzle(
+                PuzzleKind.values[(level - 1 + _puzzleOffset) % 4],
+                start,
+              ),
+              4 => SegmentPuzzle(
+                level.isOdd ? PuzzleKind.timed : PuzzleKind.secret,
+                start,
+              ),
+              _ => null,
+            };
+      final boss = levelOneBoss || !inLevelOne && phase == 6
+          ? ArenaBoss(world, start, level)
+          : null;
       if (boss != null) _pendingArena = boss;
-      final previous = _generator.last;
-      var plan = phase <= 2
-          ? _generator.next(difficulty + (phase == 2 ? 1 : 0))
-          : SegmentPlan.catalog.first;
-      if (phase == 2 && plan.enemies.isEmpty) {
-        plan = SegmentPlan.catalog[previous == SegmentKind.patrol ? 5 : 3];
-        _generator.last = plan.kind;
+      var selectedPlan = plan;
+      if (selectedPlan == null) {
+        final previous = _generator.last;
+        selectedPlan = phase <= 2
+            ? _generator.next(difficulty + (phase == 2 ? 1 : 0))
+            : SegmentPlan.catalog.first;
+        if (phase == 1) selectedPlan = SegmentPlan.forWorld(world);
+        if (phase == 2 && selectedPlan.enemies.isEmpty) {
+          selectedPlan =
+              SegmentPlan.catalog[previous == SegmentKind.patrol ? 5 : 3];
+          _generator.last = selectedPlan.kind;
+        }
       }
-      if (index == 0) _firstPattern = plan.kind;
+      if (index == 0) _firstPattern = selectedPlan.kind;
       _chunks.add(
         _CourseChunk(
           index,
-          plan,
+          selectedPlan,
           difficulty,
           world,
           level: level,
           puzzle: puzzle,
           boss: boss,
-          recovery: phase == 5,
+          recovery: !inLevelOne && !levelOneBoss && phase == 5,
+          time: _worldTime,
         ),
       );
     }
@@ -429,6 +462,9 @@ class CravGame extends FlameGame {
     }
   }
 
+  double get _playerHeight =>
+      _isCrouched ? PlayerKinematics.crouchedHeight : _standingPlayerHeight;
+
   Rect get _player => Rect.fromLTWH(_x, _y, _playerWidth, _playerHeight);
 
   @visibleForTesting
@@ -437,6 +473,8 @@ class CravGame extends FlameGame {
   CharacterClip get debugPlayerClip => _chicken.clip;
   @visibleForTesting
   bool get debugGrounded => _grounded;
+  @visibleForTesting
+  bool get debugCrouched => _isCrouched;
   @visibleForTesting
   Iterable<Rect> get debugPeppers =>
       _enemies.where((enemy) => !enemy.defeated).map((enemy) => enemy.hitbox);
@@ -462,26 +500,175 @@ class CravGame extends FlameGame {
   Iterable<SegmentKind> get debugChunkKinds =>
       _chunks.map((chunk) => chunk.plan.kind);
   @visibleForTesting
+  Iterable<Rect> get debugProjectiles => [
+    ..._enemies.expand((enemy) => enemy.projectiles.map((shot) => shot.rect)),
+    ..._chunks.expand(
+      (chunk) => chunk.cannons.expand(
+        (cannon) => cannon.projectiles.map((shot) => shot.rect),
+      ),
+    ),
+  ];
+  @visibleForTesting
+  Iterable<Rect> get debugMovingPlatforms => _chunks
+      .expand((chunk) => chunk.movingPlatforms)
+      .where((platform) => platform.active)
+      .map((platform) => platform.rect);
+  @visibleForTesting
+  int get debugShooterCount =>
+      _enemies.where((enemy) => enemy.shooter != null).length;
+  @visibleForTesting
+  int get debugRisingTrapCount =>
+      _chunks.fold(0, (count, chunk) => count + chunk.risingTraps.length);
+  @visibleForTesting
+  int get debugCannonCount =>
+      _chunks.fold(0, (count, chunk) => count + chunk.cannons.length);
+  @visibleForTesting
+  int get debugPickupCount =>
+      _chunks.fold(0, (count, chunk) => count + chunk.pickups.length);
+  @visibleForTesting
+  List<String?> get debugSectionTitles =>
+      _chunks.map((chunk) => chunk.plan.sectionTitle).toList();
+  @visibleForTesting
+  void debugPlaceOnMovingPlatform(int index) {
+    final platforms = [for (final chunk in _chunks) ...chunk.movingPlatforms]
+        .where((platform) => platform.active)
+        .toList();
+    if (index < 0 || index >= platforms.length) {
+      throw RangeError.index(index, platforms);
+    }
+    final rect = platforms[index].rect;
+    _x = rect.center.dx - _playerWidth / 2;
+    _y = rect.top - _playerHeight;
+    _vx = _vy = 0;
+    _grounded = true;
+  }
+
+  @visibleForTesting
   Iterable<double> debugPitEdges({bool openOnly = false}) => _chunks
       .where(
         (chunk) =>
             chunk.plan.ground.length > 1 &&
-            (!openOnly || chunk.plan.loose == null),
+            (!openOnly ||
+                chunk.plan.loose == null && chunk.plan.movingPlatforms.isEmpty),
       )
       .map((chunk) => chunk.start + chunk.plan.ground.first.right);
+
+  void debugStartAt(int level, {int phase = 1}) {
+    if (level < 1) {
+      throw ArgumentError.value(level, 'level', 'Must be positive');
+    }
+    if (phase < 0 || phase >= _stageLength) {
+      throw ArgumentError.value(phase, 'phase', 'Must be between 0 and 6');
+    }
+    if (level == 1) {
+      const sectionStarts = [0, 6, 14, 20, 33, 39, _levelOneBossIndex];
+      debugStartAtLevelOneSegment(sectionStarts[phase]);
+      return;
+    }
+    restart();
+    final index = _endlessStartIndex + (level - 2) * _stageLength + phase;
+    final start = _openingWidth + index * SegmentPlan.width;
+    _adventureLevel = level;
+    _nextChunk = index;
+    _leftLimit = start;
+    _x = _furthest = _checkpoint = start + 24;
+    _y = _floor - _playerHeight;
+    _cameraX = start;
+    _cameraY = 0;
+    _grounded = true;
+    _syncChunks();
+  }
+
+  void debugStartAtLevelOneSegment(int segmentIndex) {
+    if (segmentIndex < 0 || segmentIndex > _levelOneBossIndex) {
+      throw RangeError.range(segmentIndex, 0, _levelOneBossIndex);
+    }
+    restart();
+    final start = _openingWidth + segmentIndex * SegmentPlan.width;
+    _adventureLevel = 1;
+    _nextChunk = segmentIndex;
+    _leftLimit = start;
+    _x = _furthest = _checkpoint = start + 24;
+    _isCrouched = false;
+    _y = _floor - _playerHeight;
+    _cameraX = start;
+    _cameraY = 0;
+    _grounded = true;
+    _syncChunks();
+  }
+
+  void debugStartAtTemplate(int templateIndex) {
+    if (templateIndex < 0 || templateIndex >= SegmentPlan.catalog.length) {
+      throw RangeError.index(templateIndex, SegmentPlan.catalog);
+    }
+    restart();
+    const level = 1;
+    const index = 0;
+    final start = _openingWidth;
+    final plan = SegmentPlan.catalog[templateIndex];
+    _firstPattern = plan.kind;
+    _chunks.add(
+      _CourseChunk(
+        index,
+        plan,
+        1,
+        AdventureWorld.valley,
+        level: level,
+        puzzle: null,
+        boss: null,
+        recovery: false,
+        time: _worldTime,
+      ),
+    );
+    _nextChunk = 1;
+    _leftLimit = start;
+    _x = _furthest = _checkpoint = start + 24;
+    _y = _floor - _playerHeight;
+    _cameraX = start;
+    _cameraY = 0;
+    _grounded = true;
+    _syncChunks();
+  }
+
+  void _updateCrouch() {
+    final wantsCrouch =
+        crouch ||
+        keys.contains(LogicalKeyboardKey.arrowDown) ||
+        keys.contains(LogicalKeyboardKey.keyS);
+    if (!_grounded) return;
+    final heightDifference =
+        _standingPlayerHeight - PlayerKinematics.crouchedHeight;
+    if (wantsCrouch && !_isCrouched) {
+      _isCrouched = true;
+      _y += heightDifference;
+    } else if (!wantsCrouch && _isCrouched) {
+      final standing = Rect.fromLTWH(
+        _x,
+        _y - heightDifference,
+        _playerWidth,
+        _standingPlayerHeight,
+      );
+      if (_solids.every((solid) => !standing.overlaps(solid))) {
+        _y -= heightDifference;
+        _isCrouched = false;
+      }
+    }
+  }
 
   void _step(double dt) {
     _worldTime += dt;
     _immunity = math.max(0, _immunity - dt);
     _updatePower(dt);
     final wasGrounded = _grounded;
-    final previousBottom = _player.bottom;
     final wasHurt = _hurtTimer > 0;
     _hurtTimer = math.max(0, _hurtTimer - dt);
     if (wasHurt && _hurtTimer == 0) {
       _respawn();
       return;
     }
+    _advanceMovingPlatforms(_worldTime);
+    _updateCrouch();
+    final previousBottom = _player.bottom;
 
     final movingLeft =
         left ||
@@ -493,18 +680,28 @@ class CravGame extends FlameGame {
         keys.contains(LogicalKeyboardKey.keyD);
     final direction = (movingRight ? 1 : 0) - (movingLeft ? 1 : 0);
     if (direction != 0) _facingRight = direction > 0;
-    final maxSpeed = _activePower == PowerUp.hot ? 160.0 : 123.0;
+    final maxSpeed = _activePower == PowerUp.hot
+        ? 160.0
+        : _isCrouched
+        ? PlayerKinematics.crouchedRunSpeed
+        : PlayerKinematics.runSpeed;
     if (!wasHurt) {
       final acceleration = direction == 0
-          ? (_grounded ? 1050.0 : 300.0)
-          : (_grounded ? 1100.0 : 660.0);
+          ? (_grounded
+                ? PlayerKinematics.groundFriction
+                : PlayerKinematics.airFriction)
+          : (_grounded
+                ? PlayerKinematics.groundAcceleration
+                : PlayerKinematics.airAcceleration);
       _vx = _approach(_vx, direction * maxSpeed, acceleration * dt);
     } else {
       _vx = _approach(_vx, 0, 350 * dt);
     }
     _coyote = _grounded ? .10 : math.max(0, _coyote - dt);
     if (!wasHurt && _jumpBuffer > 0 && _coyote > 0) {
-      _vy = _activePower == PowerUp.mustard ? -390 : -345;
+      _vy = _activePower == PowerUp.mustard
+          ? -390
+          : -PlayerKinematics.jumpSpeed;
       _variableJump = true;
       _grounded = false;
       _jumpBuffer = _coyote = _landTime = 0;
@@ -517,7 +714,14 @@ class CravGame extends FlameGame {
 
     final previousX = _x;
     _moveHorizontal(_vx * dt);
-    _vy = math.min(390, _vy + (_vy < 0 ? 850 : 1120) * dt);
+    _vy = math.min(
+      PlayerKinematics.terminalFallSpeed,
+      _vy +
+          (_vy < 0
+                  ? PlayerKinematics.riseGravity
+                  : PlayerKinematics.fallGravity) *
+              dt,
+    );
     final descending = _vy > 0;
     _moveVertical(_vy * dt);
     _furthest = math.max(_furthest, _x);
@@ -535,6 +739,50 @@ class CravGame extends FlameGame {
     for (final chunk in _chunks) {
       chunk.updateLoose(_player, _grounded, dt);
       _updateAdventure(chunk, dt, previousBottom, descending && !wasHurt);
+    }
+    for (final chunk in _chunks) {
+      if (chunk.hazardsAt(_worldTime).any(_player.overlaps) &&
+          _immunity == 0 &&
+          _activePower != PowerUp.legendary) {
+        _takeDamage(_player.center.dx);
+        break;
+      }
+    }
+    for (final chunk in _chunks) {
+      chunk.updateCannons(dt);
+      for (final cannon in chunk.cannons) {
+        for (final projectile in cannon.projectiles.toList()) {
+          if (projectile.rect.overlaps(_player) &&
+              _immunity == 0 &&
+              _activePower != PowerUp.legendary) {
+            cannon.projectiles.remove(projectile);
+            _takeDamage(projectile.position.dx);
+            break;
+          }
+        }
+      }
+      for (final pickup in chunk.pickups) {
+        if (pickup.collected || !_player.overlaps(pickup.rect)) continue;
+        pickup.collected = true;
+        _award(75, life: pickup.heart, sauce: !pickup.heart);
+      }
+    }
+
+    for (final chunk in _chunks) {
+      for (final spring in chunk.springs) {
+        if (_grounded && _player.overlaps(spring.rect) && !_springLatched) {
+          _vy = -spring.impulse;
+          _grounded = _variableJump = false;
+          _coyote = 0;
+          _springLatched = true;
+        }
+      }
+    }
+    if (_chunks.every(
+      (chunk) =>
+          chunk.springs.every((spring) => !_player.overlaps(spring.rect)),
+    )) {
+      _springLatched = false;
     }
 
     if (!wasHurt &&
@@ -563,7 +811,16 @@ class CravGame extends FlameGame {
 
     for (final enemy in _enemies) {
       final previousTop = enemy.hitbox.top;
-      enemy.update(dt);
+      enemy.update(dt, target: _player);
+      for (final projectile in enemy.projectiles.toList()) {
+        if (projectile.rect.overlaps(_player) &&
+            _immunity == 0 &&
+            _activePower != PowerUp.legendary) {
+          enemy.projectiles.remove(projectile);
+          _takeDamage(enemy.hitbox.center.dx);
+          break;
+        }
+      }
       if (enemy.defeated || !_player.overlaps(enemy.hitbox)) continue;
       if (descending &&
           previousBottom <= previousTop + 2 &&
@@ -585,6 +842,27 @@ class CravGame extends FlameGame {
         : math.max(0, _landTime - dt);
     _chicken.update(_playerClip((_x - previousX).abs() > .04), dt);
     _followCamera(dt);
+  }
+
+  void _advanceMovingPlatforms(double time) {
+    final before = _player;
+    final platforms = [for (final chunk in _chunks) ...chunk.movingPlatforms];
+    final riders = platforms.where((platform) => platform.supports(before));
+    for (final platform in platforms) {
+      platform.update(time);
+    }
+    for (final platform in riders) {
+      if (!platform.active || !platform.wasActive) continue;
+      final delta = platform.movement;
+      final candidate = _player.shift(delta);
+      final blocked = _solids.any(
+        (solid) => solid != platform.rect && candidate.overlaps(solid),
+      );
+      if (!blocked) {
+        _x += delta.dx;
+        _y += delta.dy;
+      }
+    }
   }
 
   void _updateAdventure(
@@ -665,6 +943,10 @@ class CravGame extends FlameGame {
     Rect? contact;
     _grounded = false;
     for (final solid in _solids) {
+      if (dy >= 0 &&
+          _chunks.any((chunk) => chunk.tunnelRoofs.contains(solid))) {
+        continue;
+      }
       if (before.right <= solid.left || before.left >= solid.right) continue;
       if (dy >= 0 &&
           before.bottom <= solid.top + .00001 &&
@@ -741,11 +1023,13 @@ class CravGame extends FlameGame {
       chunk.boss?.resetAttempt();
     }
     _x = debugCheckpoint ? _checkpoint - _playerWidth / 2 : _startX;
+    _isCrouched = false;
     _y = _floor - _playerHeight;
     _vx = _vy = _coyote = _jumpBuffer = _landTime = 0;
     _grounded = true;
     _facingRight = true;
     _variableJump = false;
+    _springLatched = false;
     _immunity = 1.5;
     _boostLatched = false;
     _chicken.reset(CharacterClip.idle);
@@ -759,7 +1043,7 @@ class CravGame extends FlameGame {
     if (_pendingArena case final boss? when !boss.cleared) {
       targetX = math.min(targetX, boss.start);
     }
-    final targetY = (_y - 25).clamp(-49.0, 0.0);
+    final targetY = (_y - 25).clamp(-74.0, 0.0);
     _cameraX += (targetX - _cameraX) * (1 - math.exp(-7 * dt));
     _cameraY += (targetY - _cameraY) * (1 - math.exp(-5 * dt));
   }
@@ -790,6 +1074,7 @@ class CravGame extends FlameGame {
   CharacterClip _playerClip(bool moving) {
     if (hud.value.lives == 0) return CharacterClip.death;
     if (_hurtTimer > 0) return CharacterClip.hurt;
+    if (_isCrouched) return CharacterClip.crouch;
     if (!_grounded) return _vy < 0 ? CharacterClip.jump : CharacterClip.fall;
     if (_landTime > 0) return CharacterClip.land;
     if (!moving) return CharacterClip.idle;
@@ -837,11 +1122,90 @@ class CravGame extends FlameGame {
       canvas.translate(chunk.start, 0);
       canvas.drawPicture(chunk.picture!);
       canvas.restore();
-      if (chunk.index % _stageLength == 0) {
+      for (final hazard in chunk.hazardVolumes) {
+        _worldArt.drawHazardVolume(canvas, hazard, visualTime);
+      }
+      for (final platform in chunk.movingPlatforms) {
+        _worldArt.drawMovingPlatform(
+          canvas,
+          platform.rect,
+          chunk.world.tint,
+          active: platform.active,
+        );
+      }
+      for (final trap in chunk.risingTraps) {
+        if (trap.activeAt(visualTime) || trap.warningAt(visualTime)) {
+          _worldArt.drawRisingTrap(
+            canvas,
+            trap.rect,
+            warning: trap.warningAt(visualTime),
+          );
+        }
+      }
+      for (final cannon in chunk.cannons) {
+        _worldArt.drawCannon(
+          canvas,
+          cannon.rect,
+          direction: cannon.plan.direction,
+          warning: cannon.warning,
+        );
+        for (final projectile in cannon.projectiles) {
+          _worldArt.drawProjectile(canvas, projectile.rect);
+        }
+      }
+      for (final pickup in chunk.pickups) {
+        if (pickup.collected) continue;
+        if (pickup.heart) {
+          _adventureArt.prize(canvas, pickup.rect, AdventureArt.red);
+        } else {
+          _worldArt.drawSprite(
+            canvas,
+            WorldSprite.sauce,
+            pickup.rect.topLeft,
+            frame: (visualTime * 5).floor(),
+          );
+        }
+      }
+      if (chunk.plan.dynamicBossPlatforms) {
+        for (final ledge in chunk.plan.ledges) {
+          final platform = ledge.shift(Offset(chunk.start, 0));
+          final boss = chunk.boss;
+          final warning = boss?.willCollapse(platform) ?? false;
+          if (boss?.isCollapsing(platform) ?? false) continue;
+          _worldArt.drawArenaPlatform(
+            canvas,
+            platform,
+            chunk.world.tint,
+            warning: warning,
+          );
+        }
+      }
+      for (final spring in chunk.springs) {
+        _worldArt.drawSpring(canvas, spring.rect, visualTime);
+      }
+      if (chunk.level > 1 && chunk.index % _stageLength == 0) {
         _adventureArt.sign(
           canvas,
           '${chunk.level}  ${chunk.world.label}',
           chunk.start + 27,
+          86,
+          chunk.world.tint,
+        );
+      }
+      if (chunk.plan.sectionTitle case final title?) {
+        _adventureArt.sign(
+          canvas,
+          title,
+          chunk.start + 24,
+          68,
+          chunk.world.tint,
+        );
+      }
+      if (chunk.plan.routeLabel case final label?) {
+        _adventureArt.sign(
+          canvas,
+          label,
+          chunk.start + 24,
           86,
           chunk.world.tint,
         );
@@ -951,8 +1315,23 @@ class CravGame extends FlameGame {
           reducedMotion ? 0 : pepperEnemy.animation.elapsed,
           moving: pepperEnemy.moving,
           defeated: pepperEnemy.defeated,
-          flip: pepperEnemy.direction < 0,
+          flip: pepperEnemy.shooter != null
+              ? _player.center.dx < pepperEnemy.rect.center.dx
+              : pepperEnemy.direction < 0,
         );
+        if (pepperEnemy.shotWarning) {
+          pixelRect(
+            canvas,
+            pepperEnemy.rect.left + 7,
+            pepperEnemy.rect.top - 4,
+            6,
+            3,
+            const Color(0xffffd477),
+          );
+        }
+        for (final projectile in pepperEnemy.projectiles) {
+          _worldArt.drawProjectile(canvas, projectile.rect);
+        }
         continue;
       }
       pepperEnemy.animation.draw(
@@ -1076,6 +1455,7 @@ class _Enemy {
     this.pickle = false,
     this.speedScale = 1,
     this.food,
+    this.shooter,
   }) : x = start,
        animation = CharacterAnimation(
          pickle ? CharacterClip.pickleIdle : CharacterClip.pepperIdle,
@@ -1087,9 +1467,12 @@ class _Enemy {
   final bool pickle;
   final double speedScale;
   final FoodEnemy? food;
+  final CourseShooterPlan? shooter;
   bool get moving => _wait <= 0;
   double _motionTime = 0;
+  double _shotTimer = 1;
   final CharacterAnimation animation;
+  final projectiles = <_CourseProjectile>[];
   double x;
   double lift = 0;
   double _jumpVelocity = 0;
@@ -1100,12 +1483,13 @@ class _Enemy {
 
   Rect get rect => Rect.fromLTWH(x, ground - 18 - lift, 20, 18);
   Rect get hitbox => Rect.fromLTRB(x + 2, rect.top + 4, x + 18, rect.bottom);
+  bool get shotWarning => shooter != null && _shotTimer <= .55;
   bool get hidden =>
       defeated && animation.elapsed >= animation.clip.duration + .18;
   CharacterClip get _idle =>
       pickle ? CharacterClip.pickleIdle : CharacterClip.pepperIdle;
 
-  void update(double dt) {
+  void update(double dt, {Rect? target}) {
     if (defeated) {
       lift = math.max(0, lift - 150 * dt);
       animation.update(animation.clip, dt);
@@ -1129,16 +1513,45 @@ class _Enemy {
       animation.update(_idle, dt);
       return;
     }
-    final speed = switch (motion) {
-      FoodMotion.charge => _motionTime % 1.9 < .5 ? 68.0 : 28.0,
-      FoodMotion.flutter => 35.0,
-      FoodMotion.hop => 42.0,
-      _ => pickle ? 42.0 : 34.0,
-    };
-    x = (x + direction * speed * speedScale * dt).clamp(start, end);
-    if (x == end || x == start) {
-      direction = x == end ? -1 : 1;
-      _wait = .17;
+    if (shooter == null) {
+      final speed = switch (motion) {
+        FoodMotion.charge => _motionTime % 1.9 < .5 ? 68.0 : 28.0,
+        FoodMotion.flutter => 35.0,
+        FoodMotion.hop => 42.0,
+        _ => pickle ? 42.0 : 34.0,
+      };
+      x = (x + direction * speed * speedScale * dt).clamp(start, end);
+      if (x == end || x == start) {
+        direction = x == end ? -1 : 1;
+        _wait = .17;
+      }
+    }
+    final shooterPlan = shooter;
+    if (shooterPlan != null) {
+      _shotTimer = math.max(0, _shotTimer - dt);
+      if (_shotTimer == 0) {
+        final player = target;
+        if (player != null &&
+            (player.center - rect.center).distance <= shooterPlan.range) {
+          final delta = player.center - rect.center;
+          final distance = delta.distance;
+          if (distance > 0) {
+            projectiles.add(
+              _CourseProjectile(
+                rect.center,
+                delta / distance * shooterPlan.speed,
+              ),
+            );
+          }
+          _shotTimer = shooterPlan.interval;
+        } else {
+          _shotTimer = .2;
+        }
+      }
+      for (final projectile in projectiles) {
+        projectile.update(dt);
+      }
+      projectiles.removeWhere((projectile) => projectile.expired);
     }
     animation.update(
       pickle ? CharacterClip.picklePatrol : CharacterClip.patrol,
@@ -1148,6 +1561,7 @@ class _Enemy {
 
   void defeat() {
     defeated = true;
+    projectiles.clear();
     animation.reset(
       pickle ? CharacterClip.pickleDefeat : CharacterClip.pepperDefeat,
     );
@@ -1168,9 +1582,122 @@ class _Enemy {
     _wait = .2;
     _hopTimer = .8;
     _motionTime = 0;
+    _shotTimer = 1;
+    projectiles.clear();
     defeated = false;
     animation.reset(_idle);
   }
+}
+
+class _CourseMovingPlatform {
+  _CourseMovingPlatform(this.plan, this.offsetX, double time)
+    : rect = plan.positionAt(time, offsetX: offsetX),
+      previousRect = plan.positionAt(time, offsetX: offsetX),
+      active = plan.activeAt(time),
+      wasActive = plan.activeAt(time);
+
+  final MovingPlatformPlan plan;
+  final double offsetX;
+  Rect rect;
+  Rect previousRect;
+  bool active;
+  bool wasActive;
+
+  Offset get movement => rect.topLeft - previousRect.topLeft;
+
+  bool supports(Rect player) =>
+      wasActive &&
+      (player.bottom - previousRect.top).abs() <= 1 &&
+      player.right > previousRect.left &&
+      player.left < previousRect.right;
+
+  void update(double time) {
+    previousRect = rect;
+    wasActive = active;
+    rect = plan.positionAt(time, offsetX: offsetX);
+    active = plan.activeAt(time);
+  }
+}
+
+class _CourseRisingTrap {
+  const _CourseRisingTrap(this.plan, this.offsetX);
+
+  final RisingTrapPlan plan;
+  final double offsetX;
+
+  bool warningAt(double time) => plan.warningAt(time);
+  bool activeAt(double time) => plan.activeAt(time);
+
+  Rect get rect => Rect.fromLTWH(
+    plan.x + offsetX,
+    SegmentPlan.floor - plan.height,
+    plan.width,
+    plan.height,
+  );
+}
+
+class _CourseProjectile {
+  _CourseProjectile(this.position, this.velocity, {this.lifetime = 4})
+    : origin = position;
+
+  Offset position;
+  final Offset velocity;
+  final Offset origin;
+  final double lifetime;
+  double elapsed = 0;
+  bool get expired =>
+      elapsed >= lifetime ||
+      position.dx < origin.dx - lifetime * velocity.dx.abs() ||
+      position.dx > origin.dx + lifetime * velocity.dx.abs();
+  Rect get rect => Rect.fromCenter(center: position, width: 7, height: 7);
+
+  void update(double dt) {
+    position += velocity * dt;
+    elapsed += dt;
+  }
+}
+
+class _CourseCannon {
+  _CourseCannon(this.plan, this.offsetX, double time)
+    : timer =
+          (plan.interval - (time + plan.phase) % plan.interval) % plan.interval;
+
+  final CourseCannonPlan plan;
+  final double offsetX;
+  final projectiles = <_CourseProjectile>[];
+  double timer;
+
+  Rect get rect => Rect.fromLTWH(offsetX + plan.x, plan.laneY - 9, 22, 18);
+  bool get warning => timer <= .55;
+
+  void update(double dt) {
+    timer -= dt;
+    if (timer <= 0) {
+      final muzzle = Offset(rect.center.dx + plan.direction * 12, plan.laneY);
+      projectiles.add(
+        _CourseProjectile(
+          muzzle,
+          Offset(plan.direction * plan.speed, 0),
+          lifetime: plan.range / plan.speed,
+        ),
+      );
+      timer += plan.interval;
+    }
+    for (final projectile in projectiles) {
+      projectile.update(dt);
+    }
+    projectiles.removeWhere((projectile) => projectile.expired);
+  }
+}
+
+class _CoursePickup {
+  _CoursePickup(CoursePickupPlan plan, double offsetX)
+    : rect = plan.rect.shift(Offset(offsetX, 0)),
+      heart = plan.heart;
+
+  final Rect rect;
+  final bool heart;
+  bool collected = false;
 }
 
 class _CourseChunk {
@@ -1183,12 +1710,33 @@ class _CourseChunk {
     required this.puzzle,
     required this.boss,
     required this.recovery,
+    required double time,
   }) {
     final offset = Offset(start, 0);
     platforms = [
-      for (final rect in [...plan.ground, ...plan.ledges]) rect.shift(offset),
+      for (final rect in [...plan.ground, ...plan.ledges, ...plan.tunnelRoofs])
+        rect.shift(offset),
     ];
+    tunnelRoofs = [for (final roof in plan.tunnelRoofs) roof.shift(offset)];
     loose = plan.loose?.shift(offset);
+    movingPlatforms = [
+      for (final platform in plan.movingPlatforms)
+        _CourseMovingPlatform(platform, start, time),
+    ];
+    risingTraps = [
+      for (final trap in plan.risingTraps) _CourseRisingTrap(trap, start),
+    ];
+    cannons = [
+      for (final cannon in plan.cannons) _CourseCannon(cannon, start, time),
+    ];
+    pickups = [for (final pickup in plan.pickups) _CoursePickup(pickup, start)];
+    hazardVolumes = [
+      for (final hazard in plan.hazardVolumes) hazard.rect.shift(offset),
+    ];
+    springs = [
+      for (final spring in plan.springs)
+        CourseSpringPlan(spring.rect.shift(offset), impulse: spring.impulse),
+    ];
     blocks = [
       for (final box in plan.boxes)
         _SauceBlock(
@@ -1206,6 +1754,14 @@ class _CourseChunk {
           food: _food(index + slot),
           speedScale: 1 + (difficulty - 1) * .045,
         ),
+      for (final shooter in plan.shooters)
+        _Enemy(
+          start + shooter.x,
+          start + shooter.x,
+          shooter.floor,
+          food: shooter.enemy,
+          shooter: shooter,
+        ),
       if (difficulty >= 5 && plan.kind == SegmentKind.gap)
         _Enemy(
           start + 235,
@@ -1215,6 +1771,54 @@ class _CourseChunk {
           speedScale: 1 + (difficulty - 1) * .045,
         ),
     ];
+    if (level > AdventureWorld.values.length &&
+        index % CravGame._stageLength == 2) {
+      final support = plan.ground
+          .where((platform) => platform.top == SegmentPlan.floor)
+          .lastOrNull;
+      if (support != null && support.width >= 150) {
+        for (var x = support.left + 96; x <= support.right - 32; x += 24) {
+          final clearOfGeometry =
+              plan.ledges.every(
+                (ledge) => x + 24 <= ledge.left || x >= ledge.right,
+              ) &&
+              plan.boxes.every((box) => x + 24 <= box.x || x >= box.x + 18);
+          if (clearOfGeometry) {
+            risingTraps.add(
+              _CourseRisingTrap(
+                RisingTrapPlan(x, phase: (index * .41) % 3.1),
+                start,
+              ),
+            );
+            break;
+          }
+        }
+        final shooterX = support.right - 27;
+        if (enemies.every(
+          (enemy) =>
+              enemy.shooter != null || (enemy.start - shooterX).abs() > 32,
+        )) {
+          enemies.add(
+            _Enemy(
+              start + shooterX,
+              start + shooterX,
+              SegmentPlan.floor,
+              food: FoodEnemy
+                  .byWorld[(world.index + 1) % AdventureWorld.values.length]
+                  .first,
+              shooter: CourseShooterPlan(
+                shooterX,
+                SegmentPlan.floor,
+                enemy: FoodEnemy
+                    .byWorld[(world.index + 1) % AdventureWorld.values.length]
+                    .first,
+                interval: 2.2,
+              ),
+            ),
+          );
+        }
+      }
+    }
   }
 
   final int index;
@@ -1233,8 +1837,15 @@ class _CourseChunk {
   }
 
   late final List<Rect> platforms;
+  late final List<Rect> tunnelRoofs;
   late final List<_SauceBlock> blocks;
   late final List<_Enemy> enemies;
+  late final List<_CourseMovingPlatform> movingPlatforms;
+  late final List<_CourseRisingTrap> risingTraps;
+  late final List<_CourseCannon> cannons;
+  late final List<_CoursePickup> pickups;
+  late final List<Rect> hazardVolumes;
+  late final List<CourseSpringPlan> springs;
   late final Rect? loose;
   Picture? picture;
   double _loadedTime = 0;
@@ -1246,11 +1857,30 @@ class _CourseChunk {
   bool get looseVisible => _cooldown == 0;
   bool get looseWarning => _loadedTime > 0;
   Iterable<Rect> get solids sync* {
-    yield* platforms;
+    for (final platform in platforms) {
+      if (boss?.isCollapsing(platform) ?? false) continue;
+      yield platform;
+    }
+    for (final platform in movingPlatforms) {
+      if (platform.active) yield platform.rect;
+    }
     if (puzzle case final puzzle?) yield* puzzle.solids;
     if (boss case final boss?) yield* boss.solids;
     final ledge = loose;
     if (ledge != null && looseVisible) yield ledge;
+  }
+
+  void updateCannons(double dt) {
+    for (final cannon in cannons) {
+      cannon.update(dt);
+    }
+  }
+
+  Iterable<Rect> hazardsAt(double time) sync* {
+    yield* hazardVolumes;
+    for (final trap in risingTraps) {
+      if (trap.activeAt(time)) yield trap.rect;
+    }
   }
 
   void updateLoose(Rect player, bool grounded, double dt) {

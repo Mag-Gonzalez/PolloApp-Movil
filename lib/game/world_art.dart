@@ -95,6 +95,7 @@ class WorldArt {
       _drawCrumb(canvas, floor, sourceX: textureOffset);
     }
     for (final ledge in plan.ledges) {
+      if (plan.dynamicBossPlatforms) continue;
       final attached = ledge.bottom == SegmentPlan.floor;
       if (attached) {
         _drawCrumb(
@@ -106,7 +107,114 @@ class WorldArt {
       }
       _drawLedge(canvas, ledge, attached: attached, sourceX: textureOffset);
     }
+    for (final roof in plan.tunnelRoofs) {
+      _drawTunnelRoof(canvas, roof, sourceX: textureOffset);
+    }
     return recorder.endRecording();
+  }
+
+  void _drawTunnelRoof(Canvas canvas, Rect roof, {double sourceX = 0}) {
+    _drawCrumb(canvas, roof, sourceX: sourceX);
+    pixelRect(
+      canvas,
+      roof.left,
+      roof.top,
+      roof.width,
+      2,
+      const Color(0xffffd181),
+    );
+    pixelRect(canvas, roof.left, roof.bottom - 3, roof.width, 3, ink);
+    pixelRect(
+      canvas,
+      roof.left + 2,
+      roof.bottom - 4,
+      roof.width - 4,
+      1,
+      const Color(0xff9f5934),
+    );
+    for (var x = roof.left + 12; x < roof.right - 8; x += 24) {
+      pixelRect(canvas, x, roof.bottom - 7, 5, 2, const Color(0xffd78741));
+    }
+  }
+
+  void drawArenaPlatform(
+    Canvas canvas,
+    Rect platform,
+    Color tint, {
+    bool warning = false,
+  }) {
+    final bread = warning ? const Color(0xffffd477) : const Color(0xffd78741);
+    pixelRect(
+      canvas,
+      platform.left,
+      platform.top,
+      platform.width,
+      platform.height,
+      ink,
+    );
+    pixelRect(
+      canvas,
+      platform.left + 2,
+      platform.top + 1,
+      platform.width - 4,
+      2,
+      bread,
+    );
+    pixelRect(
+      canvas,
+      platform.left + 5,
+      platform.top + 4,
+      platform.width - 10,
+      platform.height - 5,
+      tint,
+    );
+    for (var x = platform.left + 8; x < platform.right - 7; x += 12) {
+      pixelRect(canvas, x, platform.top + 2, 2, 1, const Color(0xffffdfa0));
+    }
+  }
+
+  void drawCannon(
+    Canvas canvas,
+    Rect cannon, {
+    required int direction,
+    required bool warning,
+  }) {
+    final metal = warning ? const Color(0xffffd477) : const Color(0xff8e7890);
+    pixelRect(
+      canvas,
+      cannon.left,
+      cannon.top + 5,
+      cannon.width,
+      cannon.height - 5,
+      ink,
+    );
+    pixelRect(
+      canvas,
+      cannon.left + 2,
+      cannon.top + 7,
+      cannon.width - 4,
+      cannon.height - 9,
+      metal,
+    );
+    pixelRect(
+      canvas,
+      direction > 0 ? cannon.right - 5 : cannon.left + 1,
+      cannon.top + 4,
+      4,
+      10,
+      ink,
+    );
+    pixelRect(
+      canvas,
+      cannon.left + 4,
+      cannon.bottom - 3,
+      cannon.width - 8,
+      3,
+      const Color(0xffd78741),
+    );
+    if (warning) {
+      pixelRect(canvas, cannon.center.dx - 2, cannon.top - 4, 4, 2, metal);
+    }
   }
 
   void drawLoose(Canvas canvas, Rect box, bool warning) {
@@ -128,6 +236,76 @@ class WorldArt {
         warning ? 2 : 3,
         const Color(0xff8c5231),
       );
+    }
+  }
+
+  void drawMovingPlatform(
+    Canvas canvas,
+    Rect box,
+    Color color, {
+    bool active = true,
+  }) {
+    final shade = active ? color : color.withValues(alpha: .38);
+    pixelRect(canvas, box.left, box.top, box.width, box.height, ink);
+    pixelRect(canvas, box.left + 2, box.top + 1, box.width - 4, 2, shade);
+    for (var x = box.left + 4; x < box.right - 3; x += 8) {
+      pixelRect(canvas, x, box.top + 4, 3, 2, shade);
+    }
+  }
+
+  void drawRisingTrap(Canvas canvas, Rect box, {required bool warning}) {
+    final color = warning ? const Color(0xffffd477) : const Color(0xff8fc35b);
+    if (warning) {
+      pixelRect(canvas, box.left, SegmentPlan.floor - 3, box.width, 2, color);
+      return;
+    }
+    pixelRect(
+      canvas,
+      box.left + box.width / 2 - 3,
+      box.top + 9,
+      6,
+      box.height - 9,
+      ink,
+    );
+    for (var x = box.left; x < box.right; x += 8) {
+      pixelRect(canvas, x + 2, box.top, 4, 10, color);
+      pixelRect(canvas, x, box.top + 7, 8, 3, ink);
+    }
+  }
+
+  void drawHazardVolume(Canvas canvas, Rect box, double time) {
+    pixelRect(
+      canvas,
+      box.left,
+      box.top,
+      box.width,
+      box.height,
+      const Color(0xffa93c35).withValues(alpha: .9),
+    );
+    for (var x = box.left + (time * 18) % 12; x < box.right; x += 18) {
+      pixelRect(canvas, x, box.top, 8, 2, const Color(0xffffb252));
+      pixelRect(canvas, x + 5, box.top + 7, 5, 2, const Color(0xffed6b44));
+    }
+  }
+
+  void drawProjectile(Canvas canvas, Rect box) {
+    pixelRect(canvas, box.left + 1, box.top, 5, 7, const Color(0xffe6d676));
+    pixelRect(canvas, box.left, box.top + 2, 7, 3, const Color(0xff568945));
+    pixelRect(canvas, box.left + 2, box.top + 2, 2, 2, const Color(0xfff9f0b5));
+  }
+
+  void drawSpring(Canvas canvas, Rect box, double time) {
+    pixelRect(canvas, box.left, box.top + 5, box.width, box.height - 5, ink);
+    pixelRect(
+      canvas,
+      box.left + 2,
+      box.top + (math.sin(time * 10).abs() * 2),
+      box.width - 4,
+      3,
+      const Color(0xffffc452),
+    );
+    for (var x = box.left + 3; x < box.right - 2; x += 5) {
+      pixelRect(canvas, x, box.top + 3, 2, 3, const Color(0xffd96545));
     }
   }
 

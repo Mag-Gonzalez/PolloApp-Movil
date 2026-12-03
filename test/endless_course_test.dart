@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:crav_chicken_mobile/game/adventure.dart';
 import 'package:crav_chicken_mobile/game/crav_game.dart';
 import 'package:crav_chicken_mobile/game/endless_course.dart';
 import 'package:crav_chicken_mobile/game/world_art.dart';
@@ -47,6 +48,104 @@ void main() {
       expect(CourseGenerator.difficulty(100000), 8);
     },
   );
+
+  test('cada mundo tiene un recorrido firma con saltos alcanzables', () {
+    final routes = AdventureWorld.values.map(SegmentPlan.forWorld).toList();
+    expect(routes.map((route) => route.routeLabel).toSet().length, 6);
+
+    for (final route in routes) {
+      expect(route.routeLabel, isNotNull);
+      expect(route.ground.first.left, 0);
+      expect(route.ground.last.right, SegmentPlan.width);
+      expect(
+        route.ground.length == 1 && route.ground.single == SegmentPlan.full,
+        isFalse,
+        reason: '${route.routeLabel}: the floor must not bypass the challenge',
+      );
+      final surfaces = [...route.ground, ...route.ledges];
+      for (final enemy in route.enemies) {
+        expect(
+          surfaces.any((platform) => platform.top == enemy.floor),
+          isTrue,
+          reason: '${route.routeLabel}: enemy has no supporting platform',
+        );
+      }
+      for (final box in route.boxes) {
+        expect(
+          surfaces.any((platform) => platform.top == box.floor),
+          isTrue,
+          reason: '${route.routeLabel}: reward has no supporting platform',
+        );
+      }
+      for (final shooter in route.shooters) {
+        if (shooter.enemy.motion != FoodMotion.flutter) {
+          expect(
+            surfaces.any((platform) => platform.top == shooter.floor),
+            isTrue,
+            reason: '${route.routeLabel}: shooter has no supporting platform',
+          );
+        }
+      }
+    }
+
+    for (final world in [
+      AdventureWorld.valley,
+      AdventureWorld.forest,
+      AdventureWorld.ice,
+    ]) {
+      final route = SegmentPlan.forWorld(world);
+      final waypoints = [
+        route.ground.first,
+        ...route.ledges,
+        route.ground.last,
+      ];
+      final surfaces = [...route.ground, ...route.ledges];
+      final collisionSolids = [
+        ...surfaces,
+        for (final box in route.boxes) Rect.fromLTWH(box.x, box.y, 18, 18),
+      ];
+      for (var i = 1; i < waypoints.length; i++) {
+        expect(
+          PlayerKinematics.canJumpBetween(
+            waypoints[i - 1],
+            waypoints[i],
+            collisionSolids,
+          ),
+          isTrue,
+          reason: '${route.routeLabel}: jump $i is unreachable',
+        );
+      }
+      expect(
+        PlayerKinematics.canTraverseRoute(waypoints, collisionSolids),
+        isTrue,
+        reason: '${route.routeLabel}: the complete jump route is unreachable',
+      );
+    }
+
+    final garden = SegmentPlan.forWorld(AdventureWorld.forest);
+    expect(garden.ground.length, 2);
+    expect(garden.shooters, isNotEmpty);
+    expect(garden.risingTraps, hasLength(2));
+    for (final trap in garden.risingTraps) {
+      final warningTime = (trap.period - trap.phase) % trap.period;
+      expect(trap.warningAt(warningTime), isTrue);
+      expect(trap.activeAt(warningTime + trap.warning + .01), isTrue);
+    }
+
+    final ocean = SegmentPlan.forWorld(AdventureWorld.volcano);
+    expect(ocean.hazardVolumes.single.rect.top, SegmentPlan.floor);
+    expect(ocean.movingPlatforms, hasLength(4));
+    expect(
+      ocean.movingPlatforms.every(
+        (platform) =>
+            platform.positionAt(0).top >= 120 &&
+            platform.positionAt(platform.period / 2).top >= 120,
+      ),
+      isTrue,
+    );
+    expect(SegmentPlan.catalog.any((plan) => plan.loose != null), isTrue);
+    expect(SegmentPlan.forWorld(AdventureWorld.factory).ledges, isNotEmpty);
+  });
 
   test('las seis ambientaciones cambian gradualmente y vuelven a comenzar', () {
     for (var i = 1; i <= CourseTheme.values.length; i++) {

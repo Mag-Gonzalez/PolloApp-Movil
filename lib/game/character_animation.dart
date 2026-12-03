@@ -15,7 +15,8 @@ enum CharacterClip {
   pepperDefeat(3, 0.140),
   picklePatrol(4, 0.110, loop: true),
   pickleIdle(2, 0.320, loop: true),
-  pickleDefeat(3, 0.140);
+  pickleDefeat(3, 0.140),
+  crouch(2, 0.140, loop: true);
 
   const CharacterClip(this.frames, this.frameTime, {this.loop = false});
 

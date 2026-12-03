@@ -76,6 +76,14 @@ drop = chicken([(11, 40), (9, 43), (9, 46), (6, 46)],
                [(15, 40), (17, 43), (18, 46), (16, 46)])
 
 
+def crouch_pose(pose):
+    """Squash the approved pose around its feet without adding limbs."""
+    frame = Image.new('RGBA', CELL)
+    squat = pose.resize((CELL[0], 29), Image.Resampling.NEAREST)
+    frame.paste(squat, (0, CELL[1] - squat.height), squat)
+    return frame
+
+
 def fallen(angle):
     closed = chicken(stand, plant, face='blink')
     body = closed.crop(closed.getbbox())
@@ -172,6 +180,7 @@ clips = [
     ('Pepinillo / Patrulla', poses('pickle', 'step_a pass step_b pass'), 110),
     ('Pepinillo / Reposo', poses('pickle', 'idle blink'), 320),
     ('Pepinillo / Derrota', poses('pickle', 'stun slump flat'), 140),
+    ('Pollo / Agacharse', [crouch_pose(idle), crouch_pose(passing)], 140),
 ]
 
 atlas = Image.new('RGBA', (4 * ATLAS_CELL[0], len(clips) * ATLAS_CELL[1]))
@@ -195,7 +204,7 @@ for tick in range(0, 2400, 40):
         if 3 <= index <= 7 or index in (11, 14):
             step = min((tick % 1200) // interval, len(frames) - 1)
         frame = frames[step % len(frames)]
-        if index >= 9:
+        if index >= 9 and label != 'Pollo / Agacharse':
             frame = frame.crop((3, 18, 23, 36))
         frame = frame.resize((frame.width*3, frame.height*3), Image.Resampling.NEAREST)
         board.paste(frame, (x+(146-frame.width)//2, y+172-frame.height), frame)
