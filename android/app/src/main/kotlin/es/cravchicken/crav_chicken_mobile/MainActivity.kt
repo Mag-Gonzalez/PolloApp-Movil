@@ -13,6 +13,11 @@ class MainActivity : FlutterActivity() {
                 val previous = prefs.getInt("distance", 0)
                 when (call.method) {
                     "read" -> result.success(previous)
+                    "readValleyFragment" -> result.success(prefs.getBoolean("valleyFragment", false))
+                    "saveValleyFragment" -> {
+                        prefs.edit().putBoolean("valleyFragment", true).apply()
+                        result.success(null)
+                    }
                     "saveMax" -> {
                         val distance = call.arguments as? Int
                         if (distance == null) {

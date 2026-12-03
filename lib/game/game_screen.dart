@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/crav_theme.dart';
-import 'adventure.dart';
+import 'campaign_ui.dart';
 import 'crav_game.dart';
 import 'endless_course.dart';
 import 'retro_game_hud.dart';
@@ -20,6 +20,19 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   final _game = CravGame();
+  bool _showControls = false;
+
+  void _menu() => Navigator.of(context).pop(_game.chapterComplete);
+
+  void _retry() {
+    setState(() => _showControls = false);
+    _game.restart();
+  }
+
+  void _pauseToggle() {
+    if (_showControls) setState(() => _showControls = false);
+    _game.togglePause();
+  }
 
   static final _jumpKeys = {
     LogicalKeyboardKey.space,
@@ -40,10 +53,14 @@ class _GameScreenState extends State<GameScreen> {
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.keyP || key == LogicalKeyboardKey.escape) {
-      if (event is KeyDownEvent) _game.togglePause();
+      if (event is KeyDownEvent) _pauseToggle();
       return KeyEventResult.handled;
     }
-    if (_game.playerPaused.value) return KeyEventResult.ignored;
+    if (_game.playerPaused.value ||
+        _game.chapterComplete ||
+        _game.hud.value.lives == 0) {
+      return KeyEventResult.ignored;
+    }
     if (_jumpKeys.contains(key)) {
       if (event is KeyDownEvent && !_game.keys.any(_jumpKeys.contains)) {
         _game.jump();
@@ -103,61 +120,27 @@ class _GameScreenState extends State<GameScreen> {
               PopupMenuButton<int>(
                 tooltip: 'Modo de desarrollo',
                 icon: const Icon(Icons.bug_report_outlined),
-                onSelected: (selection) {
-                  if (selection >= 1000) {
-                    _game.debugStartAtLevelOneSegment(selection - 1000);
-                  } else if (selection < 0) {
-                    _game.debugStartAtTemplate(-selection - 1);
-                  } else {
-                    _game.debugStartAt(
-                      selection ~/ 10 + 1,
-                      phase: selection % 10,
-                    );
-                  }
-                },
+                onSelected: _game.debugStartAtLevelOneSegment,
                 itemBuilder: (context) => [
-                  for (var i = 0; i < AdventureWorld.values.length; i++)
-                    for (var phase = 0; phase <= 6; phase++)
-                      PopupMenuItem(
-                        value: i * 10 + phase,
-                        child: Text(
-                          '${AdventureWorld.values[i].label} · ${switch (phase) {
-                            0 => 'segmento base',
-                            1 => 'recorrido firma',
-                            2 => 'combinación',
-                            3 => 'puzzle',
-                            4 => 'puzzle temporizado',
-                            5 => 'recuperación',
-                            _ => 'jefe ${AdventureWorld.values[i].bossName}',
-                          }}',
-                        ),
-                      ),
                   for (var i = 0; i < SegmentPlan.levelOne.length; i++)
                     PopupMenuItem(
-                      value: 1000 + i,
+                      value: i,
                       child: Text(
                         'Valle · ${i + 1}: ${SegmentPlan.levelOne[i].sectionTitle ?? SegmentPlan.levelOne[i].routeLabel ?? SegmentPlan.levelOne[i].kind.name}',
                       ),
                     ),
-                  PopupMenuItem(
-                    value: 1000 + SegmentPlan.levelOne.length,
-                    child: const Text('Valle · Jefe Rey Hamburguesa'),
+                  const PopupMenuItem(
+                    value: SegmentPlan.levelOneBossIndex,
+                    child: Text('Valle · Rey Hamburguesa'),
                   ),
-                  for (var i = 0; i < SegmentPlan.catalog.length; i++)
-                    PopupMenuItem(
-                      value: -i - 1,
-                      child: Text(
-                        'Plantilla ${SegmentPlan.catalog[i].kind.name} ${i + 1}',
-                      ),
-                    ),
                 ],
               ),
           ],
           title: TextButton.icon(
             style: TextButton.styleFrom(foregroundColor: CravColors.beige),
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _menu,
             icon: const Icon(Icons.arrow_back, size: 19),
-            label: const Text('Volver al inicio'),
+            label: const Text('Menú principal'),
           ),
         ),
         body: DecoratedBox(
@@ -204,14 +187,55 @@ class _GameScreenState extends State<GameScreen> {
                                 ),
                                 ValueListenableBuilder<bool>(
                                   valueListenable: _game.playerPaused,
-                                  builder: (context, paused, _) => paused
-                                      ? const ColoredBox(
-                                          color: Color(0x9e21130e),
-                                          child: Center(
-                                            child: RetroPauseLabel(),
-                                          ),
-                                        )
-                                      : const SizedBox.shrink(),
+                                  builder: (context, paused, _) => !paused
+                                      ? const SizedBox.shrink()
+                                      : _GameOverlay(
+                                          title: _showControls
+                                              ? 'CONTROLES'
+                                              : 'PAUSA',
+                                          details: _showControls
+                                              ? const CampaignControls(
+                                                  compact: true,
+                                                )
+                                              : null,
+                                          buttons: _showControls
+                                              ? [
+                                                  CampaignButton(
+                                                    'VOLVER',
+                                                    () => setState(
+                                                      () =>
+                                                          _showControls = false,
+                                                    ),
+                                                    compact: true,
+                                                  ),
+                                                ]
+                                              : [
+                                                  CampaignButton(
+                                                    'CONTINUAR',
+                                                    _pauseToggle,
+                                                    compact: true,
+                                                    selected: true,
+                                                  ),
+                                                  CampaignButton(
+                                                    'REINICIAR',
+                                                    _retry,
+                                                    compact: true,
+                                                  ),
+                                                  CampaignButton(
+                                                    'CONTROLES',
+                                                    () => setState(
+                                                      () =>
+                                                          _showControls = true,
+                                                    ),
+                                                    compact: true,
+                                                  ),
+                                                  CampaignButton(
+                                                    'MENÚ',
+                                                    _menu,
+                                                    compact: true,
+                                                  ),
+                                                ],
+                                        ),
                                 ),
                                 ValueListenableBuilder<bool>(
                                   valueListenable: _game.showResult,
@@ -219,10 +243,39 @@ class _GameScreenState extends State<GameScreen> {
                                     if (!showResult) {
                                       return const SizedBox.shrink();
                                     }
+                                    final hud = _game.hud.value;
+                                    final complete = _game.chapterComplete;
+                                    final seconds = _game.elapsedSeconds;
+                                    final time =
+                                        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
                                     return _GameOverlay(
-                                      run: _game.run.value,
-                                      hud: _game.hud.value,
-                                      onRestart: _game.restart,
+                                      title: complete
+                                          ? 'CAPÍTULO COMPLETADO'
+                                          : 'FIN DE LA PARTIDA',
+                                      details: Text(
+                                        '${complete ? 'Fragmento I de la Gran Receta recuperado' : 'Valle de hamburguesas'}\n'
+                                        '${hud.score} puntos · ${hud.sauces} salsas · ${hud.lives} vidas · $time'
+                                        '${complete ? '\nCapítulo II en preparación' : ''}',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(
+                                          color: campaignCream,
+                                          fontSize: 11,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                      buttons: [
+                                        CampaignButton(
+                                          complete ? 'REJUGAR' : 'REINTENTAR',
+                                          _retry,
+                                          compact: true,
+                                        ),
+                                        CampaignButton(
+                                          'MENÚ',
+                                          _menu,
+                                          compact: true,
+                                          selected: complete,
+                                        ),
+                                      ],
                                     );
                                   },
                                 ),
@@ -314,70 +367,49 @@ class _GameFrame extends StatelessWidget {
 
 class _GameOverlay extends StatelessWidget {
   const _GameOverlay({
-    required this.hud,
-    required this.run,
-    required this.onRestart,
+    required this.title,
+    required this.buttons,
+    this.details,
   });
 
-  final GameHud hud;
-  final RunStats run;
-  final VoidCallback onRestart;
+  final String title;
+  final Widget? details;
+  final List<Widget> buttons;
 
   @override
-  Widget build(BuildContext context) {
-    return ColoredBox(
-      color: const Color(0xe624130f),
-      child: Center(
+  Widget build(BuildContext context) => ColoredBox(
+    color: const Color(0xc3211722),
+    child: Center(
+      child: Padding(
+        padding: const EdgeInsets.all(7),
         child: FittedBox(
           fit: BoxFit.scaleDown,
           child: Container(
-            margin: const EdgeInsets.all(6),
-            padding: const EdgeInsets.fromLTRB(14, 6, 14, 5),
-            decoration: BoxDecoration(
-              color: const Color(0xff3a1e16),
-              border: Border.all(color: const Color(0xffc98a4a), width: 3),
-              boxShadow: const [
-                BoxShadow(color: Color(0xaa000000), offset: Offset(0, 4)),
-              ],
-            ),
+            width: 260,
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            decoration: campaignBorder(),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  'FIN DE LA PARTIDA',
-                  textAlign: TextAlign.center,
-                  style: CravTextStyles.display.copyWith(
-                    color: CravColors.beige,
-                    fontSize: 26,
-                  ),
-                ),
-                Text(
-                  '${run.meters} m  ·  ${hud.score} puntos  ·  ${hud.sauces} salsas',
-                  style: const TextStyle(color: CravColors.beige, fontSize: 12),
-                ),
-                Text(
-                  '${run.newRecord ? '¡NUEVO RÉCORD!' : 'Récord'}  ${run.record} m',
-                  style: const TextStyle(
-                    color: Color(0xffffd181),
-                    fontSize: 12,
-                  ),
-                ),
-                FilledButton(
-                  onPressed: onRestart,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xffd33b30),
-                    foregroundColor: CravColors.beige,
-                    shape: const RoundedRectangleBorder(),
-                  ),
-                  child: const Text('VOLVER A JUGAR'),
+                CampaignHeading(title, scale: 2),
+                if (details case final details?) ...[
+                  const SizedBox(height: 8),
+                  details,
+                ],
+                const SizedBox(height: 7),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 6,
+                  runSpacing: 5,
+                  children: buttons,
                 ),
               ],
             ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _Control extends StatelessWidget {

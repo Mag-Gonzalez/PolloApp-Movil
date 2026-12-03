@@ -119,8 +119,9 @@ class SegmentPuzzle {
     if (kind != PuzzleKind.pressure ||
         opened ||
         player.bottom <= crate.top ||
-        player.top >= crate.bottom)
+        player.top >= crate.bottom) {
       return;
+    }
     if (dx > 0 &&
         player.right <= crate.left + .001 &&
         player.right + dx > crate.left) {
@@ -235,8 +236,8 @@ class ArenaBoss {
     const platforms = [
       Rect.fromLTWH(69, 154, 49, 9),
       Rect.fromLTWH(137, 132, 49, 9),
-      Rect.fromLTWH(205, 111, 49, 9),
-      Rect.fromLTWH(273, 133, 49, 9),
+      Rect.fromLTWH(190, 111, 39, 9),
+      Rect.fromLTWH(273, 132, 49, 9),
     ];
     return platforms[_turn % platforms.length].shift(Offset(start, 0));
   }
@@ -279,9 +280,11 @@ class ArenaBoss {
     final t = attackProgress;
     switch (pattern) {
       case BossAttack.wave:
-        yield Rect.fromLTWH(center - 214 * t, 172, 20, 11);
         if (isValleyLevelOne) {
-          yield Rect.fromLTWH(center + 214 * t - 20, 172, 20, 11);
+          yield Rect.fromLTWH(center - 40 - 180 * t, 172, 20, 11);
+          yield Rect.fromLTWH(center + 20 + 180 * t, 172, 20, 11);
+        } else {
+          yield Rect.fromLTWH(center - 214 * t, 172, 20, 11);
         }
       case BossAttack.roots:
         if (t < .73) yield Rect.fromLTWH(targetX - 14, 155, 28, 28);
@@ -313,8 +316,9 @@ class ArenaBoss {
     elapsed += dt;
     switch (phase) {
       case BossPhase.waiting:
-        if (player.left >= start + 66 && player.left < center)
+        if (player.center.dx >= start + 52 && player.left < center) {
           _enter(BossPhase.intro);
+        }
       case BossPhase.intro:
         if (elapsed >= 1) _telegraph(player);
       case BossPhase.warning:
@@ -334,16 +338,18 @@ class ArenaBoss {
     if (phase != BossPhase.exposed ||
         !descending ||
         previousBottom > body.top + 2 ||
-        !player.overlaps(body))
+        !player.overlaps(body)) {
       return false;
+    }
     health--;
     _enter(health == 0 ? BossPhase.defeated : BossPhase.hurt);
     return true;
   }
 
-  bool damages(Rect player) =>
-      (phase == BossPhase.warning || phase == BossPhase.attack) &&
-      (player.overlaps(body) || hazards.any(player.overlaps));
+  bool damages(Rect player) => isValleyLevelOne
+      ? hazards.any(player.overlaps)
+      : (phase == BossPhase.warning || phase == BossPhase.attack) &&
+            (player.overlaps(body) || hazards.any(player.overlaps));
 
   void resetAttempt() {
     if (cleared) return;

@@ -1,5 +1,7 @@
 import 'package:crav_chicken_mobile/game/adventure.dart';
 import 'package:crav_chicken_mobile/game/character_animation.dart';
+import 'package:crav_chicken_mobile/game/campaign_progress.dart';
+import 'package:flutter/services.dart';
 import 'package:crav_chicken_mobile/game/crav_game.dart';
 import 'package:crav_chicken_mobile/game/endless_course.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,72 +9,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'adventure_controls.dart';
 
 void main() {
-  TestWidgetsFlutterBinding.ensureInitialized();
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('el modo de desarrollo abre una fase y un jefe directamente', () async {
-    final game = CravGame(seed: 42);
+  test('los cañones del túnel disparan durante el capítulo', () async {
+    final game = CravGame();
     await game.onLoad();
-
-    game.debugStartAt(5, phase: 3);
-    expect(game.debugAdventureLevel, 5);
-    expect(game.debugPuzzles, isNotEmpty);
-
-    game.debugStartAt(6, phase: 6);
-    expect(game.debugArena?.world, AdventureWorld.night);
-  });
-
-  test(
-    'el curso mezcla mecánicas tras completar la primera rotación',
-    () async {
-      final game = CravGame(seed: 42);
-      await game.onLoad();
-
-      game.debugStartAt(7, phase: 2);
-
-      expect(game.debugRisingTrapCount, greaterThan(0));
-      expect(game.debugShooterCount, greaterThan(0));
-    },
-  );
-
-  test('el tirador del jardín dispara durante una partida', () async {
-    final game = CravGame(seed: 42);
-    await game.onLoad();
-    game.debugStartAt(2);
-    final controls = AdventureControls();
-
-    for (var i = 0; i < 600 && game.debugProjectiles.isEmpty; i++) {
-      controls.step(game);
+    game.debugStartAtLevelOneSegment(14);
+    for (var i = 0; i < 200 && game.debugProjectiles.isEmpty; i++) {
+      game.update(1 / 120);
     }
-
+    expect(game.debugCannonCount, greaterThan(0));
     expect(game.debugProjectiles, isNotEmpty);
   });
 
-  test(
-    'las balsas del océano transportan al pollo sin atravesar el terreno',
-    () async {
-      final game = CravGame(seed: 42);
-      await game.onLoad();
-      game.debugStartAt(3);
-      final initialPlatform = game.debugMovingPlatforms.first;
-      game.debugPlaceOnMovingPlatform(0);
-      final initialOffset = game.debugPlayer.left - initialPlatform.left;
-
-      for (var i = 0; i < 90; i++) {
-        game.update(1 / 120);
-      }
-
-      final currentPlatform = game.debugMovingPlatforms.first;
-      expect(currentPlatform.left, greaterThan(initialPlatform.left));
-      expect(
-        game.debugPlayer.left - currentPlatform.left,
-        closeTo(initialOffset, .1),
-      );
-      expect(game.debugPlayer.bottom, closeTo(currentPlatform.top, .1));
-    },
-  );
+  test('las plataformas del Valle transportan al pollo', () async {
+    final game = CravGame();
+    await game.onLoad();
+    game.debugStartAtLevelOneSegment(3);
+    final before = game.debugMovingPlatforms.first;
+    game.debugPlaceOnMovingPlatform(0);
+    final offset = game.debugPlayer.left - before.left;
+    for (var i = 0; i < 40; i++) {
+      game.update(1 / 120);
+    }
+    final after = game.debugMovingPlatforms.first;
+    expect(after.top, isNot(before.top));
+    expect(game.debugPlayer.left - after.left, closeTo(offset, .1));
+    expect(game.debugPlayer.bottom, closeTo(after.top, .1));
+  });
 
   test(
-    'el prólogo conserva el secreto y continúa después de la antigua meta',
+    'el inicio conserva el secreto y enlaza con la entrada del Valle',
     () async {
       final game = CravGame(seed: 42);
       await game.onLoad();
@@ -93,92 +60,81 @@ void main() {
   );
 
   test(
-    'el curso se mantiene acotado en una partida de larga distancia',
+    'el jefe entrega un fragmento y solo la bandera completa el capítulo',
     () async {
-      final game = CravGame(seed: 42);
+      const channel = MethodChannel('crav_chicken/endless_record');
+      final messenger = binding.defaultBinaryMessenger;
+      var stored = false;
+      var saves = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'readValleyFragment') return stored;
+        if (call.method == 'saveValleyFragment') {
+          stored = true;
+          saves++;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final game = CravGame();
       await game.onLoad();
-      game.debugStartAt(2, phase: 0);
-      game.update(1 / 120);
-      final startingMeters = game.run.value.meters;
-      final themes = <String>{};
-      var maxChunks = 0;
-      _runRight(
-        game,
-        until: () {
-          themes.add(game.run.value.theme.name);
-          if (game.debugChunkCount > maxChunks) {
-            maxChunks = game.debugChunkCount;
-          }
-          return game.run.value.meters - startingMeters >= 600;
-        },
-      );
+      game.debugStartAtLevelOneSegment(SegmentPlan.levelOneBossIndex);
+      _runRight(game, until: () => game.fragmentRecovered);
       expect(
-        game.run.value.meters - startingMeters,
-        greaterThanOrEqualTo(600),
-        reason: '${game.hud.value} ${game.debugPlayer}',
+        game.fragmentRecovered,
+        isTrue,
+        reason:
+            '${game.hud.value} ${game.debugPlayer} ${game.debugArena?.phase}',
       );
-      expect(game.run.value.difficulty, 8);
-      expect(themes.length, greaterThanOrEqualTo(2));
-      expect(maxChunks, lessThanOrEqualTo(8));
-      expect(game.debugRespawnX, greaterThan(5000));
-      expect(game.showResult.value, isFalse);
+      expect(game.chapterComplete, isFalse);
+      expect(game.debugArena?.phase, BossPhase.defeated);
+      final score = game.hud.value.score;
+      _runRight(game, until: () => game.chapterComplete);
+      expect(game.chapterComplete, isTrue);
+      final lastPosition = game.debugPlayer;
+      final elapsed = game.elapsedSeconds;
+      game.update(1);
+      expect(await const CampaignProgress().hasValleyFragment(), isTrue);
+      expect(saves, 1);
+      expect(game.progress.value, 100);
+      expect(game.showResult.value, isTrue);
+      expect(game.debugPlayerClip, CharacterClip.celebrate);
+      expect(game.debugPlayer, lastPosition);
+      expect(game.elapsedSeconds, elapsed);
+      expect(game.hud.value.score, score);
+      game.restart();
+      expect(game.chapterComplete, isFalse);
+      expect(game.fragmentRecovered, isFalse);
+      expect(game.progress.value, 0);
     },
   );
 
-  test('una caída en un segmento generado usa su checkpoint y el reinicio recupera el Valle', () async {
-    final game = CravGame(seed: 42);
+  test('el Valle se puede recorrer desde la entrada hasta la bandera', () async {
+    final game = CravGame();
     await game.onLoad();
-    game.debugStartAtTemplate(4);
-    final first = game.debugChunkKinds.first;
-    _runRight(
-      game,
-      until: () {
-        final player = game.debugPlayer;
-        return game.debugRespawnX > 1168 &&
-            game.debugGrounded &&
-            player.bottom == 183 &&
-            game
-                .debugPitEdges(openOnly: true)
-                .any(
-                  (edge) =>
-                      edge - player.right > 13 && edge - player.right < 19,
-                );
-      },
-    );
-    expect(
-      game.debugRespawnX,
-      greaterThan(1168),
-      reason: '${game.debugPlayer} lives=${game.hud.value.lives}',
-    );
-    final checkpoint = game.debugRespawnX;
-    final meters = game.run.value.meters;
-    final before = game.hud.value;
-    expect(before.lives, greaterThan(1));
-
-    game.right = true;
-    for (var i = 0; i < 250 && game.hud.value.lives == before.lives; i++) {
-      game.update(1 / 120);
+    final pilot = AdventureControls();
+    for (
+      var i = 0;
+      i < 120 * 290 && !game.chapterComplete && game.hud.value.lives > 0;
+      i++
+    ) {
+      final old = game.debugPlayer;
+      final lives = game.hud.value.lives;
+      pilot.step(game);
+      if (lives != game.hud.value.lives) {
+        // ignore: avoid_print
+        print(
+          't=${game.elapsedSeconds} lives=$lives -> ${game.hud.value.lives}, pre=$old actual=${game.debugPlayer} checkpoint=${game.debugRespawnX}',
+        );
+      }
     }
-    game.right = false;
-    expect(
-      game.hud.value.lives,
-      before.lives - 1,
-      reason: '${game.debugPlayer} ${game.debugPitEdges().toList()}',
-    );
-    for (var i = 0; i < 43; i++) {
-      game.update(1 / 120);
-    }
-    expect(game.debugPlayer.center.dx, checkpoint);
-    expect(game.run.value.meters, greaterThanOrEqualTo(meters));
-    expect(game.hud.value.score, before.score);
-    expect(game.hud.value.sauces, before.sauces);
 
-    game.restart();
-    expect(game.hud.value.lives, CravGame.startingLives);
-    expect(game.debugChunkCount, 0);
-    _runRight(game, until: () => game.debugChunkKinds.isNotEmpty);
-    expect(game.debugChunkKinds.first, SegmentKind.gap);
-    expect(first, SegmentKind.gap);
+    expect(
+      game.chapterComplete,
+      isTrue,
+      reason:
+          '${game.hud.value} ${game.debugPlayer} ${game.debugSectionTitles} tiempo ${game.elapsedSeconds}',
+    );
+    expect(game.elapsedSeconds, lessThan(240));
   });
 
   test(

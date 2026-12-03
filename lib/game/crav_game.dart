@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import 'adventure.dart';
 import 'adventure_art.dart';
+import 'campaign_progress.dart';
 import 'character_animation.dart';
 import 'distance_record.dart';
 import 'endless_course.dart';
@@ -35,10 +36,7 @@ enum PowerUp {
 }
 
 class CravGame extends FlameGame {
-  CravGame({int? seed}) : _seeds = math.Random(seed) {
-    _generator = CourseGenerator(_seeds.nextInt(1 << 31));
-    _puzzleOffset = _seeds.nextInt(4);
-  }
+  CravGame({int? seed});
 
   static const sceneWidth = 384.0;
   static const sceneHeight = 216.0;
@@ -46,9 +44,17 @@ class CravGame extends FlameGame {
   static const _startX = 27.0;
   static const _openingWidth = 1168.0;
   static const _pixelsPerMeter = 4.0;
-  static const _stageLength = 7;
   static const _levelOneBossIndex = SegmentPlan.levelOneBossIndex;
-  static const _endlessStartIndex = _levelOneBossIndex + 1;
+  static const _exitIndex = _levelOneBossIndex + 1;
+  static const _chapterEnd =
+      _openingWidth + (_exitIndex + 1) * SegmentPlan.width;
+  static const finishX = _chapterEnd - 78;
+  static const _exitPlan = SegmentPlan(
+    SegmentKind.rest,
+    [SegmentPlan.full],
+    sectionTitle: 'SALIDA DEL VALLE',
+    routeLabel: 'Lleva el fragmento hasta la bandera',
+  );
   static const _retreat = SegmentPlan.width * 2;
   static const _floor = 183.0;
   static const _tile = 18.0;
@@ -74,23 +80,21 @@ class CravGame extends FlameGame {
     theme: CourseTheme.golden,
     newRecord: false,
   ));
-  final math.Random _seeds;
   final _recordStore = const DistanceRecord();
   int _record = 0;
   int _recordAtStart = 0;
   int _submittedRecord = 0;
   double _furthest = _startX;
   double _checkpoint = _startX;
-  late CourseGenerator _generator;
-  late int _puzzleOffset;
   ArenaBoss? _pendingArena;
-  int _adventureLevel = 1;
   final _chunks = <_CourseChunk>[];
   int _nextChunk = 0;
-  SegmentKind? _firstPattern;
   double _leftLimit = 0;
 
   final showResult = ValueNotifier(false);
+  bool chapterComplete = false;
+  bool fragmentRecovered = false;
+  int get elapsedSeconds => _worldTime.floor();
   final progress = ValueNotifier(0);
   final playerPaused = ValueNotifier(false);
   final activePower = ValueNotifier<({PowerUp power, int seconds})?>(null);
@@ -262,7 +266,7 @@ class CravGame extends FlameGame {
   }
 
   void jump() {
-    if (playerPaused.value || hud.value.lives == 0) return;
+    if (playerPaused.value || chapterComplete || hud.value.lives == 0) return;
     _jumpHeld = true;
     _jumpBuffer = .12;
   }
@@ -272,7 +276,7 @@ class CravGame extends FlameGame {
   void releaseJump() => _jumpHeld = false;
 
   void togglePause() {
-    if (hud.value.lives == 0) return;
+    if (chapterComplete || hud.value.lives == 0) return;
     clearInput();
     if (playerPaused.value) {
       resumeEngine();
@@ -296,13 +300,10 @@ class CravGame extends FlameGame {
     _leftLimit = 0;
     _nextChunk = 0;
     _pendingArena = null;
-    _adventureLevel = 1;
-    _puzzleOffset = (_puzzleOffset + 1 + _seeds.nextInt(3)) % 4;
     for (final chunk in _chunks) {
       chunk.picture?.dispose();
     }
     _chunks.clear();
-    _generator = CourseGenerator(_seeds.nextInt(1 << 31))..last = _firstPattern;
     _worldTime = 0;
     _publishRun();
     progress.value = 0;
@@ -319,6 +320,7 @@ class CravGame extends FlameGame {
     activePower.value = null;
     _grounded = _facingRight = true;
     _chicken.reset(CharacterClip.idle);
+    chapterComplete = fragmentRecovered = false;
     showResult.value = false;
     clearInput();
     for (final block in _openingBlocks) {
@@ -336,6 +338,12 @@ class CravGame extends FlameGame {
   void update(double dt) {
     if (playerPaused.value) return;
     super.update(dt);
+    if (chapterComplete) {
+      _chicken.update(CharacterClip.celebrate, dt);
+      _followCamera(dt);
+      if (_chicken.elapsed >= .55 || reducedMotion) showResult.value = true;
+      return;
+    }
     if (hud.value.lives == 0) {
       _chicken.update(CharacterClip.death, dt);
       for (final enemy in _enemies) {
@@ -348,7 +356,9 @@ class CravGame extends FlameGame {
     }
     _syncChunks();
     _accumulator += math.min(dt, .15);
-    while (_accumulator + 1e-10 >= _fixedStep && hud.value.lives > 0) {
+    while (_accumulator + 1e-10 >= _fixedStep &&
+        hud.value.lives > 0 &&
+        !chapterComplete) {
       _accumulator -= _fixedStep;
       _step(_fixedStep);
     }
@@ -359,15 +369,17 @@ class CravGame extends FlameGame {
   void _publishRun() {
     final meters = ((_furthest - _startX) / _pixelsPerMeter).floor();
     _record = math.max(_record, meters);
-    final climate = CourseClimate.at(meters.toDouble());
+
     run.value = (
       meters: meters,
       record: _record,
-      difficulty: CourseGenerator.difficulty(meters),
-      theme: climate.current,
+      difficulty: 1,
+      theme: CourseTheme.golden,
       newRecord: meters > _recordAtStart,
     );
-    progress.value = climate.progress;
+    progress.value = (100 * (_furthest - _startX) / (finishX - _startX))
+        .floor()
+        .clamp(0, 100);
   }
 
   void flushRecord() {
@@ -379,71 +391,28 @@ class CravGame extends FlameGame {
   void _syncChunks() {
     final ahead =
         math.max(_furthest, _cameraX + sceneWidth) + SegmentPlan.width * 2;
-    while (_openingWidth + _nextChunk * SegmentPlan.width < ahead &&
-        (_pendingArena?.cleared ?? true)) {
-      final meters = ((_furthest - _startX) / _pixelsPerMeter).floor();
+    while (_nextChunk <= _exitIndex &&
+        _openingWidth + _nextChunk * SegmentPlan.width < ahead) {
       final index = _nextChunk++;
-      final inLevelOne = index < SegmentPlan.levelOne.length;
-      final levelOneBoss = index == _levelOneBossIndex;
-      final endlessIndex = index - _endlessStartIndex;
-      final phase = inLevelOne
-          ? index
-          : levelOneBoss
-          ? _stageLength - 1
-          : endlessIndex % _stageLength;
-      final level = index <= _levelOneBossIndex
-          ? 1
-          : 2 + endlessIndex ~/ _stageLength;
-      final world =
-          AdventureWorld.values[(level - 1) % AdventureWorld.values.length];
-      final difficulty = inLevelOne ? 1 : CourseGenerator.difficulty(meters);
       final start = _openingWidth + index * SegmentPlan.width;
-      final plan = inLevelOne
+      final plan = index < _levelOneBossIndex
           ? SegmentPlan.levelOne[index]
-          : levelOneBoss
+          : index == _levelOneBossIndex
           ? SegmentPlan.valleyArena
-          : null;
-      final puzzle = plan?.puzzleKind != null
-          ? SegmentPuzzle(plan!.puzzleKind!, start)
-          : switch (phase) {
-              3 => SegmentPuzzle(
-                PuzzleKind.values[(level - 1 + _puzzleOffset) % 4],
-                start,
-              ),
-              4 => SegmentPuzzle(
-                level.isOdd ? PuzzleKind.timed : PuzzleKind.secret,
-                start,
-              ),
-              _ => null,
-            };
-      final boss = levelOneBoss || !inLevelOne && phase == 6
-          ? ArenaBoss(world, start, level)
+          : _exitPlan;
+      final boss = index == _levelOneBossIndex
+          ? ArenaBoss(AdventureWorld.valley, start, 1)
           : null;
       if (boss != null) _pendingArena = boss;
-      var selectedPlan = plan;
-      if (selectedPlan == null) {
-        final previous = _generator.last;
-        selectedPlan = phase <= 2
-            ? _generator.next(difficulty + (phase == 2 ? 1 : 0))
-            : SegmentPlan.catalog.first;
-        if (phase == 1) selectedPlan = SegmentPlan.forWorld(world);
-        if (phase == 2 && selectedPlan.enemies.isEmpty) {
-          selectedPlan =
-              SegmentPlan.catalog[previous == SegmentKind.patrol ? 5 : 3];
-          _generator.last = selectedPlan.kind;
-        }
-      }
-      if (index == 0) _firstPattern = selectedPlan.kind;
+      final puzzleKind = plan.puzzleKind;
       _chunks.add(
         _CourseChunk(
           index,
-          selectedPlan,
-          difficulty,
-          world,
-          level: level,
-          puzzle: puzzle,
+          plan,
+          AdventureWorld.valley,
+          puzzle: puzzleKind == null ? null : SegmentPuzzle(puzzleKind, start),
           boss: boss,
-          recovery: !inLevelOne && !levelOneBoss && phase == 5,
+          recovery: plan.sectionTitle != null && index < _levelOneBossIndex,
           time: _worldTime,
         ),
       );
@@ -476,6 +445,13 @@ class CravGame extends FlameGame {
   @visibleForTesting
   bool get debugCrouched => _isCrouched;
   @visibleForTesting
+  Iterable<Rect> get debugTunnelRoofs =>
+      _chunks.expand((chunk) => chunk.tunnelRoofs);
+  @visibleForTesting
+  Offset get debugVelocity => Offset(_vx, _vy);
+  @visibleForTesting
+  Iterable<Rect> get debugSolids => _solids;
+  @visibleForTesting
   Iterable<Rect> get debugPeppers =>
       _enemies.where((enemy) => !enemy.defeated).map((enemy) => enemy.hitbox);
   @visibleForTesting
@@ -486,8 +462,6 @@ class CravGame extends FlameGame {
   double get debugRespawnX => _checkpoint;
   @visibleForTesting
   int get debugChunkCount => _chunks.length;
-  @visibleForTesting
-  int get debugAdventureLevel => _adventureLevel;
   @visibleForTesting
   ArenaBoss? get debugArena => _pendingArena;
   @visibleForTesting
@@ -553,76 +527,16 @@ class CravGame extends FlameGame {
       )
       .map((chunk) => chunk.start + chunk.plan.ground.first.right);
 
-  void debugStartAt(int level, {int phase = 1}) {
-    if (level < 1) {
-      throw ArgumentError.value(level, 'level', 'Must be positive');
-    }
-    if (phase < 0 || phase >= _stageLength) {
-      throw ArgumentError.value(phase, 'phase', 'Must be between 0 and 6');
-    }
-    if (level == 1) {
-      const sectionStarts = [0, 6, 14, 20, 33, 39, _levelOneBossIndex];
-      debugStartAtLevelOneSegment(sectionStarts[phase]);
-      return;
-    }
-    restart();
-    final index = _endlessStartIndex + (level - 2) * _stageLength + phase;
-    final start = _openingWidth + index * SegmentPlan.width;
-    _adventureLevel = level;
-    _nextChunk = index;
-    _leftLimit = start;
-    _x = _furthest = _checkpoint = start + 24;
-    _y = _floor - _playerHeight;
-    _cameraX = start;
-    _cameraY = 0;
-    _grounded = true;
-    _syncChunks();
-  }
-
   void debugStartAtLevelOneSegment(int segmentIndex) {
     if (segmentIndex < 0 || segmentIndex > _levelOneBossIndex) {
       throw RangeError.range(segmentIndex, 0, _levelOneBossIndex);
     }
     restart();
     final start = _openingWidth + segmentIndex * SegmentPlan.width;
-    _adventureLevel = 1;
     _nextChunk = segmentIndex;
     _leftLimit = start;
     _x = _furthest = _checkpoint = start + 24;
     _isCrouched = false;
-    _y = _floor - _playerHeight;
-    _cameraX = start;
-    _cameraY = 0;
-    _grounded = true;
-    _syncChunks();
-  }
-
-  void debugStartAtTemplate(int templateIndex) {
-    if (templateIndex < 0 || templateIndex >= SegmentPlan.catalog.length) {
-      throw RangeError.index(templateIndex, SegmentPlan.catalog);
-    }
-    restart();
-    const level = 1;
-    const index = 0;
-    final start = _openingWidth;
-    final plan = SegmentPlan.catalog[templateIndex];
-    _firstPattern = plan.kind;
-    _chunks.add(
-      _CourseChunk(
-        index,
-        plan,
-        1,
-        AdventureWorld.valley,
-        level: level,
-        puzzle: null,
-        boss: null,
-        recovery: false,
-        time: _worldTime,
-      ),
-    );
-    _nextChunk = 1;
-    _leftLimit = start;
-    _x = _furthest = _checkpoint = start + 24;
     _y = _floor - _playerHeight;
     _cameraX = start;
     _cameraY = 0;
@@ -751,15 +665,7 @@ class CravGame extends FlameGame {
     for (final chunk in _chunks) {
       chunk.updateCannons(dt);
       for (final cannon in chunk.cannons) {
-        for (final projectile in cannon.projectiles.toList()) {
-          if (projectile.rect.overlaps(_player) &&
-              _immunity == 0 &&
-              _activePower != PowerUp.legendary) {
-            cannon.projectiles.remove(projectile);
-            _takeDamage(projectile.position.dx);
-            break;
-          }
-        }
+        _resolveProjectiles(cannon.projectiles);
       }
       for (final pickup in chunk.pickups) {
         if (pickup.collected || !_player.overlaps(pickup.rect)) continue;
@@ -812,15 +718,7 @@ class CravGame extends FlameGame {
     for (final enemy in _enemies) {
       final previousTop = enemy.hitbox.top;
       enemy.update(dt, target: _player);
-      for (final projectile in enemy.projectiles.toList()) {
-        if (projectile.rect.overlaps(_player) &&
-            _immunity == 0 &&
-            _activePower != PowerUp.legendary) {
-          enemy.projectiles.remove(projectile);
-          _takeDamage(enemy.hitbox.center.dx);
-          break;
-        }
-      }
+      _resolveProjectiles(enemy.projectiles);
       if (enemy.defeated || !_player.overlaps(enemy.hitbox)) continue;
       if (descending &&
           previousBottom <= previousTop + 2 &&
@@ -835,6 +733,19 @@ class CravGame extends FlameGame {
       } else if (_immunity == 0 && _activePower != PowerUp.legendary) {
         _takeDamage(enemy.hitbox.center.dx);
       }
+    }
+
+    if (fragmentRecovered &&
+        hud.value.lives > 0 &&
+        _grounded &&
+        _x >= finishX) {
+      chapterComplete = true;
+      clearInput();
+      _vx = _vy = 0;
+      _facingRight = true;
+      _chicken.reset(CharacterClip.celebrate);
+      unawaited(const CampaignProgress().completeValley());
+      return;
     }
 
     _landTime = !wasGrounded && _grounded
@@ -893,16 +804,17 @@ class CravGame extends FlameGame {
     final boss = chunk.boss;
     if (boss == null) return;
     boss.update(dt, _player);
-    if (boss.active && boss.checkpoint > _checkpoint)
+    if (boss.active && boss.checkpoint > _checkpoint) {
       _checkpoint = boss.checkpoint;
+    }
     if (boss.stomp(_player, previousBottom, descending)) {
       _y = boss.body.top - _playerHeight;
       _vy = -238;
       _grounded = _variableJump = false;
       _coyote = 0;
       if (boss.cleared) {
+        fragmentRecovered = true;
         _award(500, sauce: true, life: true);
-        _adventureLevel = boss.level + 1;
         _checkpoint = chunk.end - 15;
       }
     } else if (_immunity == 0 &&
@@ -910,6 +822,19 @@ class CravGame extends FlameGame {
         boss.damages(_player)) {
       _takeDamage(boss.body.center.dx);
     }
+  }
+
+  void _resolveProjectiles(List<_CourseProjectile> projectiles) {
+    projectiles.removeWhere((shot) {
+      if (_solids.any((solid) => solid.contains(shot.position))) return true;
+      if (shot.rect.overlaps(_player) &&
+          _immunity == 0 &&
+          _activePower != PowerUp.legendary) {
+        _takeDamage(shot.position.dx);
+        return true;
+      }
+      return false;
+    });
   }
 
   void _checkCheckpoint(double marker) {
@@ -924,7 +849,7 @@ class CravGame extends FlameGame {
     for (final chunk in _chunks) {
       chunk.puzzle?.push(before, dx);
     }
-    var target = math.max(_leftLimit, _x + dx);
+    var target = (_x + dx).clamp(_leftLimit, _chapterEnd - _playerWidth);
     for (final solid in _solids) {
       if (before.bottom <= solid.top || before.top >= solid.bottom) continue;
       if (dx > 0 && before.right <= solid.left) {
@@ -1039,7 +964,10 @@ class CravGame extends FlameGame {
 
   void _followCamera(double dt) {
     final lookAhead = reducedMotion ? 0.0 : _vx * .24;
-    var targetX = math.max(_leftLimit, _x - 145 + lookAhead);
+    var targetX = (_x - 145 + lookAhead).clamp(
+      _leftLimit,
+      math.max(_leftLimit, _chapterEnd - sceneWidth),
+    );
     if (_pendingArena case final boss? when !boss.cleared) {
       targetX = math.min(targetX, boss.start);
     }
@@ -1090,24 +1018,12 @@ class CravGame extends FlameGame {
     canvas.clipRect(viewport, doAntiAlias: false);
     final cameraX = _cameraX.roundToDouble();
     final visualTime = reducedMotion ? 0.0 : _worldTime;
-    final climate = CourseClimate.at((_furthest - _startX) / _pixelsPerMeter);
-    final world = _chunks
-        .where(
-          (chunk) =>
-              _player.center.dx >= chunk.start && _player.center.dx < chunk.end,
-        )
-        .firstOrNull
-        ?.world;
-    final stageLight = world == null
-        ? null
-        : Color.lerp(climate.light, world.tint, .53);
     _worldArt.drawBackdrop(
       canvas,
       viewport,
       cameraX,
       visualTime,
-      climate,
-      light: stageLight,
+      CourseClimate.at(0),
     );
     canvas.save();
     canvas.translate(-cameraX, -_cameraY.roundToDouble());
@@ -1183,15 +1099,6 @@ class CravGame extends FlameGame {
       for (final spring in chunk.springs) {
         _worldArt.drawSpring(canvas, spring.rect, visualTime);
       }
-      if (chunk.level > 1 && chunk.index % _stageLength == 0) {
-        _adventureArt.sign(
-          canvas,
-          '${chunk.level}  ${chunk.world.label}',
-          chunk.start + 27,
-          86,
-          chunk.world.tint,
-        );
-      }
       if (chunk.plan.sectionTitle case final title?) {
         _adventureArt.sign(
           canvas,
@@ -1201,7 +1108,7 @@ class CravGame extends FlameGame {
           chunk.world.tint,
         );
       }
-      if (chunk.plan.routeLabel case final label?) {
+      if (chunk.plan.routeLabel case final label? when chunk.puzzle == null) {
         _adventureArt.sign(
           canvas,
           label,
@@ -1345,9 +1252,18 @@ class CravGame extends FlameGame {
       );
     }
     if (_leftLimit == 0) {
-      _worldArt.drawMilestone(
+      _worldArt.drawCheckpoint(
         canvas,
         _openingGate,
+        _floor,
+        active: _checkpoint >= _openingGate,
+      );
+    }
+
+    if (cameraX + sceneWidth > finishX - 55) {
+      _worldArt.drawMilestone(
+        canvas,
+        finishX + 8,
         _floor,
         (visualTime * 6).floor() % 4,
       );
@@ -1453,7 +1369,6 @@ class _Enemy {
     this.end,
     this.ground, {
     this.pickle = false,
-    this.speedScale = 1,
     this.food,
     this.shooter,
   }) : x = start,
@@ -1465,7 +1380,6 @@ class _Enemy {
   final double end;
   final double ground;
   final bool pickle;
-  final double speedScale;
   final FoodEnemy? food;
   final CourseShooterPlan? shooter;
   bool get moving => _wait <= 0;
@@ -1520,7 +1434,7 @@ class _Enemy {
         FoodMotion.hop => 42.0,
         _ => pickle ? 42.0 : 34.0,
       };
-      x = (x + direction * speed * speedScale * dt).clamp(start, end);
+      x = (x + direction * speed * dt).clamp(start, end);
       if (x == end || x == start) {
         direction = x == end ? -1 : 1;
         _wait = .17;
@@ -1704,9 +1618,7 @@ class _CourseChunk {
   _CourseChunk(
     this.index,
     this.plan,
-    int difficulty,
     this.world, {
-    required this.level,
     required this.puzzle,
     required this.boss,
     required this.recovery,
@@ -1752,7 +1664,6 @@ class _CourseChunk {
           start + enemy.right,
           enemy.floor,
           food: _food(index + slot),
-          speedScale: 1 + (difficulty - 1) * .045,
         ),
       for (final shooter in plan.shooters)
         _Enemy(
@@ -1762,74 +1673,17 @@ class _CourseChunk {
           food: shooter.enemy,
           shooter: shooter,
         ),
-      if (difficulty >= 5 && plan.kind == SegmentKind.gap)
-        _Enemy(
-          start + 235,
-          start + 259,
-          SegmentPlan.floor,
-          food: _food(index + 2),
-          speedScale: 1 + (difficulty - 1) * .045,
-        ),
     ];
-    if (level > AdventureWorld.values.length &&
-        index % CravGame._stageLength == 2) {
-      final support = plan.ground
-          .where((platform) => platform.top == SegmentPlan.floor)
-          .lastOrNull;
-      if (support != null && support.width >= 150) {
-        for (var x = support.left + 96; x <= support.right - 32; x += 24) {
-          final clearOfGeometry =
-              plan.ledges.every(
-                (ledge) => x + 24 <= ledge.left || x >= ledge.right,
-              ) &&
-              plan.boxes.every((box) => x + 24 <= box.x || x >= box.x + 18);
-          if (clearOfGeometry) {
-            risingTraps.add(
-              _CourseRisingTrap(
-                RisingTrapPlan(x, phase: (index * .41) % 3.1),
-                start,
-              ),
-            );
-            break;
-          }
-        }
-        final shooterX = support.right - 27;
-        if (enemies.every(
-          (enemy) =>
-              enemy.shooter != null || (enemy.start - shooterX).abs() > 32,
-        )) {
-          enemies.add(
-            _Enemy(
-              start + shooterX,
-              start + shooterX,
-              SegmentPlan.floor,
-              food: FoodEnemy
-                  .byWorld[(world.index + 1) % AdventureWorld.values.length]
-                  .first,
-              shooter: CourseShooterPlan(
-                shooterX,
-                SegmentPlan.floor,
-                enemy: FoodEnemy
-                    .byWorld[(world.index + 1) % AdventureWorld.values.length]
-                    .first,
-                interval: 2.2,
-              ),
-            ),
-          );
-        }
-      }
-    }
   }
 
   final int index;
   final SegmentPlan plan;
   final AdventureWorld world;
-  final int level;
   final SegmentPuzzle? puzzle;
   final ArenaBoss? boss;
   final bool recovery;
   bool recovered = false;
-  Rect get recoveryItem => Rect.fromLTWH(start + 141, 163, 16, 19);
+  Rect get recoveryItem => Rect.fromLTWH(start + 40, 163, 16, 19);
 
   FoodEnemy _food(int index) {
     final roster = FoodEnemy.byWorld[world.index];

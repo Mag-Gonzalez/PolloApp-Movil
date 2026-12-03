@@ -48,6 +48,19 @@ void main() {
         }
       }
       for (final roof in plan.tunnelRoofs) {
+        for (final ledge in plan.ledges) {
+          final intersectsTunnel =
+              ledge.right > roof.left &&
+              ledge.left < roof.right &&
+              ledge.bottom > roof.bottom;
+          if (intersectsTunnel) {
+            expect(
+              SegmentPlan.floor - ledge.bottom,
+              greaterThanOrEqualTo(PlayerKinematics.crouchedHeight),
+              reason: 'obstáculo bloquea el túnel en segmento $index',
+            );
+          }
+        }
         expect(roof.left, greaterThanOrEqualTo(0));
         expect(roof.right, lessThanOrEqualTo(SegmentPlan.width));
         expect(

@@ -267,7 +267,7 @@ class AdventureArt {
       BossPhase.attack => 'Esquiva',
       BossPhase.exposed => '¡Pisa desde arriba!',
       BossPhase.hurt => 'Golpe acertado',
-      BossPhase.defeated => '+500 puntos   /   Salida abierta',
+      BossPhase.defeated => 'Fragmento recuperado  /  Salida abierta',
       BossPhase.waiting => '',
     };
     if (text.isNotEmpty) sign(canvas, text, 14, 37, cream);

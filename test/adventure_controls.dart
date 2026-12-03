@@ -17,9 +17,26 @@ class AdventureControls {
     _stuck = blocked ? _stuck + 1 / 120 : 0;
     game.left = false;
     game.right = true;
+    final incomingCannon = game.debugProjectiles.any(
+      (shot) =>
+          (shot.center.dy - 154).abs() < 1 &&
+          shot.center.dx >= player.left - 6 &&
+          shot.center.dx <= player.right + 30 &&
+          player.bottom >= 179,
+    );
+    game.setCrouch(
+      incomingCannon ||
+          game.debugTunnelRoofs.any(
+            (roof) =>
+                roof.right > player.left &&
+                roof.left <= player.right + 12 &&
+                player.bottom > roof.bottom &&
+                player.bottom - 42 < roof.bottom,
+          ),
+    );
 
     final boss = game.debugArena;
-    if (boss != null && !boss.cleared && player.center.dx >= boss.start + 60) {
+    if (boss != null && boss.active) {
       _fight(game, boss, player, avoidAttacks);
     } else {
       final puzzle = game.debugPuzzles
@@ -34,25 +51,115 @@ class AdventureControls {
       if (puzzle != null && puzzle.kind != PuzzleKind.pressure) {
         _solve(game, puzzle, player);
       } else {
-        final nearEnemy = game.debugPeppers.any(
-          (rect) =>
-              rect.right > player.left &&
-              rect.left < player.right + 36 &&
-              rect.top < player.bottom &&
-              rect.bottom > player.top,
-        );
+        final enemy = game.debugPeppers
+            .where(
+              (rect) =>
+                  rect.right > player.left &&
+                  rect.left < player.right + (player.left < 1168 ? 36 : 57) &&
+                  rect.top < player.bottom + 10 &&
+                  rect.bottom > player.top,
+            )
+            .firstOrNull;
+        final nearEnemy = enemy != null;
+        if (enemy != null &&
+            player.left >= 1168 &&
+            !game.debugCrouched &&
+            !game.debugGrounded &&
+            game.debugVelocity.dy > 0 &&
+            player.bottom >= enemy.top - 13 &&
+            enemy.left - player.right < 29 &&
+            enemy.left >= player.center.dx) {
+          game.right = false;
+          game.left = game.debugVelocity.dx > 7;
+        }
+        if (!game.debugGrounded && player.left >= 9232 && player.left < 11920) {
+          _routeBetweenRafts(game, player);
+        }
         final nearPit =
             avoidPits &&
             game.debugPitEdges().any(
               (edge) => edge > player.right && edge - player.right <= 17,
             );
-        if (game.debugGrounded && (nearEnemy || nearPit || _stuck > .08)) {
+        final ledgeEnds =
+            game.debugGrounded &&
+            !game.debugCrouched &&
+            player.left >= 1168 &&
+            player.bottom < 182 &&
+            _needsLedgeJump(game, player);
+        if (game.debugGrounded &&
+            !game.crouch &&
+            !game.debugCrouched &&
+            (nearEnemy || nearPit || ledgeEnds || _stuck > .08)) {
           game.jump();
           _stuck = 0;
         }
       }
     }
     game.update(1 / 120);
+  }
+
+  void _routeBetweenRafts(CravGame game, Rect player) {
+    final velocity = game.debugVelocity;
+    final supports = game.debugSolids.where(
+      (rect) =>
+          rect.width >= 25 &&
+          rect.right > player.left &&
+          rect.left < player.right + 100 &&
+          rect.top >= 110 &&
+          rect.top <= 183,
+    );
+    Rect? target;
+    for (final rect in supports) {
+      var bottom = player.bottom;
+      var fallSpeed = velocity.dy;
+      var horizontal = velocity.dx;
+      var x = player.center.dx;
+      for (var i = 0; i < 120; i++) {
+        final previous = bottom;
+        fallSpeed += (fallSpeed < 0 ? 850 : 1120) / 120;
+        horizontal = (horizontal + 660 / 120).clamp(-123, 123);
+        x += horizontal / 120;
+        bottom += fallSpeed / 120;
+        if (fallSpeed <= 0 || previous > rect.top || bottom < rect.top)
+          continue;
+        if (x > rect.left - 5 &&
+            player.center.dx < rect.right &&
+            (target == null || rect.right > target.right)) {
+          target = rect;
+        }
+        break;
+      }
+    }
+    if (target == null) return;
+    final coast = velocity.dx * velocity.dx.abs() / 1320;
+    if (player.center.dx + coast > target.right - 4) {
+      game.right = false;
+      game.left = velocity.dx > 12;
+    }
+  }
+
+  bool _needsLedgeJump(CravGame game, Rect player) {
+    final local = game.debugSolids
+        .where(
+          (rect) => rect.right > player.left && rect.left < player.right + 65,
+        )
+        .toList();
+    final supporting = local.where(
+      (rect) =>
+          (rect.top - player.bottom).abs() < .01 && rect.left < player.right,
+    );
+    if (supporting.isEmpty) return false;
+    final end = supporting.reduce((a, b) => a.right > b.right ? a : b).right;
+    if (player.right < end - 12) return false;
+    final next = local.where(
+      (rect) =>
+          rect.right > end + 5 &&
+          rect.left >= end - 4 &&
+          (rect.top - player.bottom).abs() <= 36,
+    );
+    return next.any(
+      (rect) => rect.top < player.bottom + 5 || rect.left > end + 7,
+    );
   }
 
   void _solve(CravGame game, SegmentPuzzle puzzle, Rect player) {
@@ -64,9 +171,14 @@ class AdventureControls {
                   : 0]
               .center
               .dx;
-    _aim(game, player, target, tolerance: 5);
+    final speed = game.debugVelocity.dx;
+    final stop =
+        player.center.dx +
+        speed * speed.abs() / (game.debugGrounded ? 2200 : 1320);
+    game.left = stop > target + 2;
+    game.right = stop < target - 2;
     if (game.debugGrounded &&
-        ((target - player.center.dx).abs() < 6 ||
+        ((target - player.center.dx).abs() < 7 && speed.abs() < 50 ||
             puzzle.kind == PuzzleKind.keyDoor && _stuck > .07)) {
       game.jump();
       _stuck = 0;
@@ -78,11 +190,25 @@ class AdventureControls {
       _jumpingAtBoss = false;
     }
     _lastBoss = boss;
+    if (boss.isValleyLevelOne) {
+      _aim(game, player, boss.center, tolerance: 4);
+      if (game.debugGrounded &&
+          (_stuck > .10 && (player.center.dx - boss.center).abs() > 7 ||
+              boss.phase == BossPhase.exposed && !_jumpingAtBoss ||
+              boss.hazards.any((rect) => rect.inflate(12).overlaps(player)))) {
+        game.jump();
+        _jumpingAtBoss =
+            boss.phase == BossPhase.exposed &&
+            (player.center.dx - boss.center).abs() <= 24;
+        _stuck = 0;
+      }
+      return;
+    }
     if (boss.phase == BossPhase.exposed) {
       _aim(game, player, boss.center, tolerance: 8);
       if (game.debugGrounded &&
-          !_jumpingAtBoss &&
-          (player.center.dx - boss.center).abs() < 51) {
+          (!_jumpingAtBoss || _stuck > .1) &&
+          ((player.center.dx - boss.center).abs() < 51 || _stuck > .1)) {
         game.jump();
         _jumpingAtBoss = true;
       }
@@ -103,7 +229,10 @@ class AdventureControls {
       }
       final ins = boss.warningTime - boss.elapsed;
       if (game.debugGrounded &&
-          ((boss.phase == BossPhase.warning && ins < .25 && ins > .08) ||
+          ((boss.pattern != BossAttack.wave &&
+                  boss.phase == BossPhase.warning &&
+                  ins < .25 &&
+                  ins > .08) ||
               boss.hazards.any((rect) => rect.inflate(18).overlaps(player)))) {
         game.jump();
       }
@@ -113,6 +242,7 @@ class AdventureControls {
         player.center.dx > boss.center - 55) {
       game.jump();
     }
+    if (game.debugGrounded && _stuck > .12) game.jump();
     _aim(game, player, standby, tolerance: 5);
   }
 

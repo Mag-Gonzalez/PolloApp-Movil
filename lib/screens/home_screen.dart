@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/crav_data.dart';
-import '../game/game_screen.dart';
+import '../game/campaign_screen.dart';
 import '../sections/cta_section.dart';
 import '../sections/hero_section.dart';
 import '../sections/ingredients_section.dart';
@@ -179,7 +179,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     videoActive: _heroActive,
                     onPlay: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const GameScreen(),
+                        builder: (_) => const CampaignScreen(),
                       ),
                     ),
                   ),

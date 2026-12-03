@@ -35,7 +35,7 @@ class RetroGameHud extends StatelessWidget {
                       builder: (context, run, _) => _Stat(
                         label: 'NIVEL',
                         value: run.difficulty,
-                        child: _PixelText(
+                        child: RetroPixelText(
                           run.difficulty.toString().padLeft(2, '0'),
                           color: _cream,
                           scale: 2,
@@ -53,7 +53,7 @@ class RetroGameHud extends StatelessWidget {
                         children: [
                           const _IconPixels(_burger, _burgerColors, scale: 2),
                           const SizedBox(width: 4),
-                          _PixelText(
+                          RetroPixelText(
                             state.score.toString().padLeft(4, '0'),
                             color: _gold,
                             scale: 2,
@@ -76,7 +76,11 @@ class RetroGameHud extends StatelessWidget {
                             scale: 2,
                           ),
                           const SizedBox(width: 4),
-                          _PixelText('${state.sauces}', color: _gold, scale: 2),
+                          RetroPixelText(
+                            '${state.sauces}',
+                            color: _gold,
+                            scale: 2,
+                          ),
                         ],
                       ),
                     ),
@@ -125,12 +129,18 @@ class RetroGameHud extends StatelessWidget {
                     Semantics(
                       label: 'Distancia máxima',
                       value: '${run.meters} m',
-                      child: _PixelText('DIST ${run.meters} M', color: _cream),
+                      child: RetroPixelText(
+                        'DIST ${run.meters} M',
+                        color: _cream,
+                      ),
                     ),
                     Semantics(
                       label: 'Récord personal',
                       value: '${run.record} m',
-                      child: _PixelText('RECORD ${run.record} M', color: _gold),
+                      child: RetroPixelText(
+                        'RECORD ${run.record} M',
+                        color: _gold,
+                      ),
                     ),
                   ],
                 ),
@@ -142,7 +152,7 @@ class RetroGameHud extends StatelessWidget {
               builder: (context, progress, _) => Semantics(
                 container: true,
                 explicitChildNodes: true,
-                label: 'Progreso hacia la siguiente ambientación',
+                label: 'Progreso del capítulo',
                 value: '$progress %',
                 child: Row(
                   children: [
@@ -158,7 +168,7 @@ class RetroGameHud extends StatelessWidget {
                       builder: (context, run, _) => Padding(
                         padding: const EdgeInsets.only(right: 4),
                         child: Text(
-                          run.theme.label,
+                          'Valle de hamburguesas',
                           maxLines: 1,
                           style: const TextStyle(
                             color: _muted,
@@ -180,7 +190,7 @@ class RetroGameHud extends StatelessWidget {
                             container: true,
                             label: active.power.label,
                             value: '${active.seconds} s',
-                            child: _PixelText(
+                            child: RetroPixelText(
                               '${active.power.label} ${active.seconds}',
                               color: active.power.color,
                             ),
@@ -230,7 +240,7 @@ class _Stat extends StatelessWidget {
                 height: 10,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: _PixelText(label, color: _muted, scale: 2),
+                  child: RetroPixelText(label, color: _muted, scale: 2),
                 ),
               ),
               const SizedBox(height: 5),
@@ -303,7 +313,11 @@ class _PauseButton extends StatelessWidget {
               children: [
                 _IconPixels(paused ? _play : _pause, _controlColors, scale: 2),
                 const SizedBox(height: 4),
-                _PixelText(paused ? 'SEGUIR' : 'PAUSA', color: _gold, scale: 2),
+                RetroPixelText(
+                  paused ? 'SEGUIR' : 'PAUSA',
+                  color: _gold,
+                  scale: 2,
+                ),
               ],
             ),
           ),
@@ -323,7 +337,7 @@ class RetroPauseLabel extends StatelessWidget {
       painter: _HudFrame(),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: _PixelText('PAUSA', color: _cream, scale: 3),
+        child: RetroPixelText('PAUSA', color: _cream, scale: 3),
       ),
     ),
   );
@@ -399,8 +413,13 @@ class _ProgressTrack extends CustomPainter {
       oldDelegate.progress != progress;
 }
 
-class _PixelText extends StatelessWidget {
-  const _PixelText(this.text, {required this.color, this.scale = 1});
+class RetroPixelText extends StatelessWidget {
+  const RetroPixelText(
+    this.text, {
+    super.key,
+    required this.color,
+    this.scale = 1,
+  });
 
   final String text;
   final Color color;
@@ -413,7 +432,16 @@ class _PixelText extends StatelessWidget {
         text
             .split('')
             .map((letter) {
-              final bits = _glyphs[letter]![line];
+              final normalized = switch (letter) {
+                'Á' => 'A',
+                'É' => 'E',
+                'Í' => 'I',
+                'Ó' => 'O',
+                'Ú' => 'U',
+                'Ñ' => 'N',
+                _ => letter,
+              };
+              final bits = (_glyphs[normalized] ?? _glyphs[' ']!)[line];
               return bits.toRadixString(2).padLeft(3, '0');
             })
             .join('0'),
@@ -519,7 +547,7 @@ const _glyphs = <String, List<int>>{
   'I': [7, 2, 2, 2, 7],
   'L': [4, 4, 4, 4, 7],
   'M': [5, 7, 7, 5, 5],
-  'N': [5, 7, 7, 5, 5],
+  'N': [5, 7, 7, 7, 5],
   'O': [7, 5, 5, 5, 7],
   'P': [6, 5, 6, 4, 4],
   'R': [6, 5, 6, 5, 5],
@@ -527,4 +555,17 @@ const _glyphs = <String, List<int>>{
   'T': [7, 2, 2, 2, 2],
   'U': [5, 5, 5, 5, 7],
   'V': [5, 5, 5, 5, 2],
+  'F': [7, 4, 6, 4, 4],
+  'H': [5, 5, 7, 5, 5],
+  'J': [1, 1, 1, 5, 7],
+  'Q': [7, 5, 5, 7, 1],
+  'X': [5, 5, 2, 5, 5],
+  'K': [5, 6, 4, 6, 5],
+  'Y': [5, 5, 2, 2, 2],
+  'Z': [7, 1, 2, 4, 7],
+  'W': [5, 5, 7, 7, 5],
+  '/': [1, 1, 2, 4, 4],
+  '>': [4, 2, 1, 2, 4],
+  '.': [0, 0, 0, 0, 2],
+  ':': [0, 2, 0, 2, 0],
 };

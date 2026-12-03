@@ -22,6 +22,11 @@ import UIKit
       switch call.method {
       case "read":
         result(previous)
+      case "readValleyFragment":
+        result(UserDefaults.standard.bool(forKey: "campaign.valleyFragment"))
+      case "saveValleyFragment":
+        UserDefaults.standard.set(true, forKey: "campaign.valleyFragment")
+        result(nil)
       case "saveMax":
         guard let distance = call.arguments as? Int else {
           result(FlutterError(code: "distance", message: "Expected an integer distance", details: nil))

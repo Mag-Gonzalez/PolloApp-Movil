@@ -27,11 +27,7 @@ void main() {
     final position = game.debugPlayer;
     expect(game.progress.value, greaterThan(0));
     expect(
-      tester
-          .getSemantics(
-            find.bySemanticsLabel('Progreso hacia la siguiente ambientación'),
-          )
-          .value,
+      tester.getSemantics(find.bySemanticsLabel('Progreso del capítulo')).value,
       '${game.progress.value} %',
     );
 
@@ -59,11 +55,7 @@ void main() {
     game.restart();
     await tester.pumpAndSettle();
     expect(
-      tester
-          .getSemantics(
-            find.bySemanticsLabel('Progreso hacia la siguiente ambientación'),
-          )
-          .value,
+      tester.getSemantics(find.bySemanticsLabel('Progreso del capítulo')).value,
       '0 %',
     );
     expect(tester.getSemantics(find.bySemanticsLabel('VIDAS')).value, '3');

@@ -29,6 +29,7 @@ flutter:
     - assets/game/corteza.png
     - assets/game/personajes.png
     - assets/game/aventura.png
+    - assets/game/campaign/
     - assets/game/parallax.png
     - assets/game/miga.png
     - assets/game/objetos.png
