@@ -168,7 +168,7 @@ class RetroGameHud extends StatelessWidget {
                       builder: (context, run, _) => Padding(
                         padding: const EdgeInsets.only(right: 4),
                         child: Text(
-                          'Valle de hamburguesas',
+                          game.chapter.hudLabel,
                           maxLines: 1,
                           style: const TextStyle(
                             color: _muted,
@@ -568,4 +568,7 @@ const _glyphs = <String, List<int>>{
   '>': [4, 2, 1, 2, 4],
   '.': [0, 0, 0, 0, 2],
   ':': [0, 2, 0, 2, 0],
+  '—': [0, 0, 7, 0, 0],
+  '¡': [2, 0, 2, 2, 2],
+  '!': [2, 2, 2, 0, 2],
 };

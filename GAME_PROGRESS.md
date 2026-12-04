@@ -64,3 +64,15 @@ Pendiente de aprobación del modo infinito.
 - Pasaron `level_one_test.dart` y `endless_course_test.dart`, incluida la comprobación de túneles, puerta con interruptor, jefe, saltos y continuidad geométrica. En `level_playthrough_test.dart` también pasó la simulación larga del curso infinito.
 - Queda un test fallido ajeno al Valle: `el curso mezcla mecánicas tras completar la primera rotación` espera trampas y tiradores al abrir el nivel 7, fase 2, que actualmente selecciona un segmento procedural genérico. `flutter analyze` no encontró errores; reportó cuatro avisos informativos de estilo.
 - Pendiente: prueba manual en dispositivo. El recorrido automatizado no equivale a una partida manual.
+
+## Capítulo II · Jardín carnívoro
+
+- Se conservaron los ocho tramos finitos, la corteza, el fondo, los túneles y el Guardián que había dejado OpenCode. Se ajustaron las emboscadas, el aterrizaje del pantano y el espacio de pisotón de la arena. El Guardián avisa antes de lanzar raíces, semillas y el ataque combinado.
+- El menú abre la historia del capítulo elegido. El primer fragmento habilita el Jardín y el segundo se guarda al cruzar la bandera. El selector permite rejugar capítulos, muestra el total de fragmentos y deja Cocina prohibida inaccesible. START pide confirmación para borrar los fragmentos y DESARROLLO abre ambos capítulos sin guardar.
+- La prueba del recorrido del Jardín llegó a la bandera en 69 s. También se comprobaron el combate, el guardado en la meta y la navegación del selector. Pendiente la partida manual en un dispositivo físico.
+
+## Capítulo III · La cocina prohibida
+
+- Se completaron los hornos, la máquina del banquete, el corredor de los prisioneros y la arena del Chef del Caos. El combate tiene tres fases, avisos de ataque y ventanas de pisotón. La derrota del Chef abre la salida y las jaulas. La bandera activa las dos tarjetas del desenlace y la victoria definitiva.
+- El Jardín desbloquea la Cocina. El selector permite repetir los tres capítulos. La victoria suma la puntuación y el tiempo de la primera finalización registrada por capítulo. Las partidas anteriores conservan sus fragmentos y completan las estadísticas al rejugar los capítulos que carecen de registro.
+- El recorrido automatizado de la Cocina llegó a la bandera en **101 s**. Se verificaron la transición desde el Jardín, el selector tras la victoria y la recuperación del progreso. Pasaron **54 pruebas**. El análisis estático no reportó observaciones y compiló el código Kotlin de Android. Queda pendiente la partida manual en un dispositivo físico.

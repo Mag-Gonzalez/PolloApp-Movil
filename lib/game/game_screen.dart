@@ -8,21 +8,74 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/crav_theme.dart';
 import 'campaign_ui.dart';
 import 'crav_game.dart';
-import 'endless_course.dart';
+import 'campaign_progress.dart';
+import 'game_chapter.dart';
 import 'retro_game_hud.dart';
 
+/// Resultado con el que [GameScreen] cierra para que el menú decida el flujo.
+enum GameExit { menu, completed, nextChapter, ending }
+
 class GameScreen extends StatefulWidget {
-  const GameScreen({super.key});
+  const GameScreen({
+    super.key,
+    this.chapter = GameChapter.valley,
+    this.practice = false,
+    this.onFinalRun,
+  });
+
+  final GameChapter chapter;
+  final bool practice;
+  final ValueChanged<ChapterStats>? onFinalRun;
 
   @override
   State<GameScreen> createState() => _GameScreenState();
 }
 
 class _GameScreenState extends State<GameScreen> {
-  final _game = CravGame();
+  late final _game = CravGame(
+    chapter: widget.chapter,
+    saveProgress: !widget.practice,
+  );
   bool _showControls = false;
 
-  void _menu() => Navigator.of(context).pop(_game.chapterComplete);
+  bool _leaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _game.showResult.addListener(_showEnding);
+  }
+
+  void _showEnding() {
+    if (!_game.showResult.value ||
+        !_game.chapterComplete ||
+        !widget.chapter.isKitchen ||
+        widget.onFinalRun == null) {
+      return;
+    }
+    widget.onFinalRun!((
+      score: _game.hud.value.score,
+      seconds: _game.elapsedSeconds,
+    ));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _leave(GameExit.ending);
+    });
+  }
+
+  Future<void> _leave(GameExit exit) async {
+    if (_leaving) return;
+    _leaving = true;
+    await _game.progressSave;
+    if (mounted) Navigator.of(context).pop(exit);
+  }
+
+  void _menu() => _leave(
+    _game.chapterComplete && _game.savesCampaignProgress
+        ? GameExit.completed
+        : GameExit.menu,
+  );
+
+  void _nextChapter() => _leave(GameExit.nextChapter);
 
   void _retry() {
     setState(() => _showControls = false);
@@ -93,6 +146,7 @@ class _GameScreenState extends State<GameScreen> {
     _game.flushRecord();
     _game.run.dispose();
     _game.hud.dispose();
+    _game.showResult.removeListener(_showEnding);
     _game.showResult.dispose();
     _game.progress.dispose();
     _game.activePower.dispose();
@@ -120,18 +174,20 @@ class _GameScreenState extends State<GameScreen> {
               PopupMenuButton<int>(
                 tooltip: 'Modo de desarrollo',
                 icon: const Icon(Icons.bug_report_outlined),
-                onSelected: _game.debugStartAtLevelOneSegment,
+                onSelected: _game.debugStartAtSegmentWithoutSaving,
                 itemBuilder: (context) => [
-                  for (var i = 0; i < SegmentPlan.levelOne.length; i++)
+                  for (var i = 0; i < widget.chapter.segments.length; i++)
                     PopupMenuItem(
                       value: i,
                       child: Text(
-                        'Valle · ${i + 1}: ${SegmentPlan.levelOne[i].sectionTitle ?? SegmentPlan.levelOne[i].routeLabel ?? SegmentPlan.levelOne[i].kind.name}',
+                        '${widget.chapter.numeral} · ${i + 1}: ${widget.chapter.segments[i].sectionTitle ?? widget.chapter.segments[i].routeLabel ?? widget.chapter.segments[i].kind.name}',
                       ),
                     ),
-                  const PopupMenuItem(
-                    value: SegmentPlan.levelOneBossIndex,
-                    child: Text('Valle · Rey Hamburguesa'),
+                  PopupMenuItem(
+                    value: widget.chapter.bossIndex,
+                    child: Text(
+                      '${widget.chapter.numeral} · ${widget.chapter.isKitchen ? 'Chef del Caos' : widget.chapter.world.bossName}',
+                    ),
                   ),
                 ],
               ),
@@ -245,17 +301,23 @@ class _GameScreenState extends State<GameScreen> {
                                     }
                                     final hud = _game.hud.value;
                                     final complete = _game.chapterComplete;
+                                    final chapter = widget.chapter;
                                     final seconds = _game.elapsedSeconds;
                                     final time =
                                         '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+                                    final summary =
+                                        '${hud.score} puntos · ${hud.sauces} salsas · ${hud.lives} vidas · $time';
+                                    final details = complete
+                                        ? 'Fragmento ${chapter.fragmentRoman} de 3 recuperado\n'
+                                              '$summary\n\n'
+                                              '${chapter.continuation}'
+                                        : '${chapter.hudLabel}\n$summary';
                                     return _GameOverlay(
                                       title: complete
                                           ? 'CAPÍTULO COMPLETADO'
                                           : 'FIN DE LA PARTIDA',
                                       details: Text(
-                                        '${complete ? 'Fragmento I de la Gran Receta recuperado' : 'Valle de hamburguesas'}\n'
-                                        '${hud.score} puntos · ${hud.sauces} salsas · ${hud.lives} vidas · $time'
-                                        '${complete ? '\nCapítulo II en preparación' : ''}',
+                                        details,
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(
                                           color: campaignCream,
@@ -264,16 +326,36 @@ class _GameScreenState extends State<GameScreen> {
                                         ),
                                       ),
                                       buttons: [
+                                        if (complete &&
+                                            !chapter.isKitchen &&
+                                            _game.savesCampaignProgress)
+                                          CampaignButton(
+                                            'SIGUIENTE NIVEL',
+                                            _nextChapter,
+                                            compact: true,
+                                            selected: true,
+                                          ),
                                         CampaignButton(
                                           complete ? 'REJUGAR' : 'REINTENTAR',
                                           _retry,
                                           compact: true,
                                         ),
                                         CampaignButton(
-                                          'MENÚ',
-                                          _menu,
+                                          complete &&
+                                                  chapter.isKitchen &&
+                                                  widget.onFinalRun != null
+                                              ? 'VER DESENLACE'
+                                              : complete
+                                              ? 'CONTINUAR'
+                                              : 'MENÚ',
+                                          complete &&
+                                                  chapter.isKitchen &&
+                                                  widget.onFinalRun != null
+                                              ? _showEnding
+                                              : _menu,
                                           compact: true,
-                                          selected: complete,
+                                          selected:
+                                              complete && !chapter.isValley,
                                         ),
                                       ],
                                     );
@@ -305,13 +387,17 @@ class _GameScreenState extends State<GameScreen> {
                                 _game.setCrouch,
                               ),
                               const SizedBox(width: 8),
-                              _Control('Saltar', Icons.arrow_upward, (down) {
-                                if (down) {
-                                  _game.jump();
-                                } else {
-                                  _game.releaseJump();
-                                }
-                              }),
+                              Flexible(
+                                child: _Control('Saltar', Icons.arrow_upward, (
+                                  down,
+                                ) {
+                                  if (down) {
+                                    _game.jump();
+                                  } else {
+                                    _game.releaseJump();
+                                  }
+                                }),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 10),
@@ -431,7 +517,7 @@ class _Control extends StatelessWidget {
           onPointerUp: (_) => onHold(false),
           onPointerCancel: (_) => onHold(false),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 15),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
             height: 48,
             decoration: BoxDecoration(
               color: const Color(0xff4a2418),
@@ -446,12 +532,16 @@ class _Control extends StatelessWidget {
                 Icon(icon, color: const Color(0xffffe0a0)),
                 if (label == 'Saltar') ...[
                   const SizedBox(width: 6),
-                  const Text(
-                    'Saltar',
-                    style: TextStyle(
-                      color: Color(0xffffe0a0),
-                      fontFamily: 'monospace',
-                      fontWeight: FontWeight.bold,
+                  const Flexible(
+                    child: Text(
+                      'Saltar',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Color(0xffffe0a0),
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ],

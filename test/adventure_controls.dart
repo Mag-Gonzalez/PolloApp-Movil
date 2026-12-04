@@ -19,10 +19,10 @@ class AdventureControls {
     game.right = true;
     final incomingCannon = game.debugProjectiles.any(
       (shot) =>
-          (shot.center.dy - 152).abs() < 2 &&
+          shot.center.dy >= 145 &&
+          shot.center.dy <= 160 &&
           shot.center.dx >= player.left - 6 &&
-          shot.center.dx <= player.right + 30 &&
-          player.bottom >= 179,
+          shot.center.dx <= player.right + 30,
     );
     game.setCrouch(
       incomingCannon ||
@@ -72,24 +72,66 @@ class AdventureControls {
           game.right = false;
           game.left = game.debugVelocity.dx > 7;
         }
-        if (!game.debugGrounded && player.left >= 1664 && player.left < 2048) {
+        if (!game.debugGrounded &&
+            (game.chapter.isForest
+                ? player.left >= 1540 && player.left < 2780
+                : player.left >= 1664 && player.left < 2048)) {
           _routeBetweenRafts(game, player);
         }
         final nearPit =
             avoidPits &&
             game.debugPitEdges().any(
-              (edge) => edge > player.right && edge - player.right <= 17,
+              (edge) => edge > player.left && edge <= player.right + 20,
             );
+        final ceilingAbove = game.debugSolids.any(
+          (solid) =>
+              solid.bottom <= player.top + 1 &&
+              solid.bottom > player.top - 80 &&
+              solid.right > player.left + 2 &&
+              solid.left < player.right - 2,
+        );
         final ledgeEnds =
             game.debugGrounded &&
             !game.debugCrouched &&
             player.left >= 512 &&
             player.bottom < 182 &&
             _needsLedgeJump(game, player);
-        if (game.debugGrounded &&
+        final activeTraps = game.debugRisingTrapHazards.toList();
+        final pendingTraps = [...game.debugRisingTrapWarnings, ...activeTraps];
+        final overTrap = activeTraps.any((trap) => trap.overlaps(player));
+        final trapAhead = pendingTraps
+            .where(
+              (trap) =>
+                  trap.right > player.left &&
+                  trap.left < player.right + 40 &&
+                  trap.left > player.right - 8,
+            )
+            .firstOrNull;
+        final waitForTrap =
+            avoidAttacks &&
+            trapAhead != null &&
+            !overTrap &&
+            game.debugGrounded;
+        if (waitForTrap) {
+          game.right = false;
+          game.left = false;
+        }
+        final incomingShot = game.debugProjectiles.any(
+          (shot) =>
+              shot.right > player.left - 8 &&
+              shot.left < player.right + 38 &&
+              shot.top < player.bottom &&
+              shot.bottom > player.top - 22,
+        );
+        if (!waitForTrap &&
+            game.debugGrounded &&
             !game.crouch &&
             !game.debugCrouched &&
-            (nearEnemy || nearPit || ledgeEnds || _stuck > .08)) {
+            (nearEnemy ||
+                (nearPit && !ceilingAbove) ||
+                ledgeEnds ||
+                incomingShot ||
+                _stuck > .08)) {
           game.jump();
           _stuck = 0;
         }
@@ -191,6 +233,10 @@ class AdventureControls {
       _jumpingAtBoss = false;
     }
     _lastBoss = boss;
+    if (boss.isForest) {
+      _fightForest(game, boss, player, dodge);
+      return;
+    }
     if (boss.isValleyLevelOne) {
       _aim(game, player, boss.center, tolerance: 4);
       if (game.debugGrounded &&
@@ -245,6 +291,46 @@ class AdventureControls {
     }
     if (game.debugGrounded && _stuck > .12) game.jump();
     _aim(game, player, standby, tolerance: 5);
+  }
+
+  void _fightForest(CravGame game, ArenaBoss boss, Rect player, bool dodge) {
+    final side = player.center.dx < boss.center ? -1 : 1;
+    final distance = (player.center.dx - boss.center).abs();
+    if (boss.phase == BossPhase.exposed) {
+      _aim(game, player, boss.center, tolerance: 4);
+      if (game.debugGrounded && distance < 40) game.jump();
+      return;
+    }
+
+    final rootX = boss.targetX;
+    final nearRoot = (rootX - player.center.dx).abs() < 54;
+    final onSameSide = (rootX - boss.center) * side > 0;
+    final moveOut = !onSameSide || (rootX - boss.center).abs() < 78;
+    final standby = boss.center + side * (nearRoot && moveOut ? 120 : 55);
+    if (!dodge ||
+        boss.phase == BossPhase.intro ||
+        boss.phase == BossPhase.hurt) {
+      _aim(game, player, boss.center + side * 58, tolerance: 6);
+      return;
+    }
+    if (boss.forestSeedAttack) {
+      game.setCrouch(true);
+      _aim(game, player, boss.center + side * 58, tolerance: 7);
+      return;
+    }
+
+    _aim(game, player, standby.toDouble(), tolerance: 5);
+    if (boss.phase == BossPhase.attack &&
+        boss.health == 1 &&
+        boss.attackProgress >= .64) {
+      game.setCrouch(true);
+    }
+    if (game.debugGrounded &&
+        boss.phase == BossPhase.warning &&
+        boss.warningTime - boss.elapsed < .28 &&
+        boss.warnings.any((root) => root.inflate(22).overlaps(player))) {
+      game.jump();
+    }
   }
 
   void _aim(

@@ -230,6 +230,7 @@ class RisingTrapPlan {
     this.height = 42,
     this.period = 3.1,
     this.warning = .8,
+    this.overhead = false,
     this.active = .55,
     this.phase = 0,
   });
@@ -239,6 +240,7 @@ class RisingTrapPlan {
   final double height;
   final double period;
   final double warning;
+  final bool overhead;
   final double active;
   final double phase;
 
@@ -330,6 +332,7 @@ class SegmentPlan {
     this.movingPlatforms = const [],
     this.risingTraps = const [],
     this.shooters = const [],
+    this.flyer,
     this.cannons = const [],
     this.hazardVolumes = const [],
     this.springs = const [],
@@ -340,6 +343,8 @@ class SegmentPlan {
     this.sectionTitle,
     this.puzzleKind,
     this.dynamicBossPlatforms = false,
+    this.cages = const [],
+    this.switchPad,
   });
 
   static const width = 384.0;
@@ -350,6 +355,7 @@ class SegmentPlan {
   final List<Rect> ground;
   final List<Rect> ledges;
   final List<CourseEnemy> enemies;
+  final CourseEnemy? flyer;
   final List<CourseBox> boxes;
   final List<MovingPlatformPlan> movingPlatforms;
   final List<RisingTrapPlan> risingTraps;
@@ -364,6 +370,8 @@ class SegmentPlan {
   final String? sectionTitle;
   final PuzzleKind? puzzleKind;
   final bool dynamicBossPlatforms;
+  final List<double> cages;
+  final Rect? switchPad;
 
   static SegmentPlan forWorld(AdventureWorld world) => switch (world) {
     AdventureWorld.valley => _valleyRoute,
@@ -668,6 +676,248 @@ class SegmentPlan {
     ],
     dynamicBossPlatforms: true,
     routeLabel: 'Rey Hamburguesa: salta las ondas y pisa desde arriba',
+  );
+
+  static const chapterExitValley = SegmentPlan(
+    SegmentKind.rest,
+    [full],
+    sectionTitle: 'SALIDA DEL VALLE',
+    routeLabel: 'Lleva el fragmento hasta la bandera',
+  );
+
+  // ── Capítulo II · Jardín carnívoro ──────────────────────────────────────
+  // Ocho tramos artesanales y una arena. La dificultad crece desde las
+  // emboscadas vegetales hasta el pantano y los túneles de raíces.
+  static const forestBossIndex = 8;
+  static const forest = <SegmentPlan>[
+    SegmentPlan(
+      SegmentKind.gap,
+      [Rect.fromLTWH(0, floor, 150, 33), Rect.fromLTWH(214, floor, 170, 33)],
+      ledges: [
+        Rect.fromLTWH(110, 153, 50, 12),
+        Rect.fromLTWH(250, 153, 70, 12),
+      ],
+      enemies: [(left: 300, right: 340, floor: floor, pickle: false)],
+      shooters: [
+        CourseShooterPlan(268, 153, enemy: FoodEnemy.carrot, interval: 2.5),
+      ],
+      risingTraps: [
+        RisingTrapPlan(62, phase: 0),
+        RisingTrapPlan(232, phase: 1.4),
+      ],
+      boxes: [(x: 120, y: 78, floor: 153, power: 0)],
+      pickups: [CoursePickupPlan(Rect.fromLTWH(300, 96, 14, 14))],
+      flyer: (left: 310, right: 356, floor: 67, pickle: false),
+      sectionTitle: 'JARDÍN DE LAS EMBOSCADAS',
+      routeLabel: 'Lee las raíces y salta las emboscadas',
+    ),
+    SegmentPlan(
+      SegmentKind.ridge,
+      [Rect.fromLTWH(0, floor, 90, 33), Rect.fromLTWH(300, floor, 84, 33)],
+      ledges: [
+        Rect.fromLTWH(96, 159, 52, 12),
+        Rect.fromLTWH(160, 135, 76, 12),
+        Rect.fromLTWH(244, 159, 56, 12),
+      ],
+      enemies: [(left: 338, right: 366, floor: floor, pickle: true)],
+      shooters: [
+        CourseShooterPlan(285, 159, enemy: FoodEnemy.mushroom, interval: 3.1),
+      ],
+      risingTraps: [
+        RisingTrapPlan(48, phase: .3),
+        RisingTrapPlan(330, phase: 1.7),
+      ],
+      boxes: [(x: 180, y: 72, floor: 135, power: 1)],
+      pickups: [CoursePickupPlan(Rect.fromLTWH(211, 98, 14, 14), heart: true)],
+      routeLabel: 'Sube por las enredaderas sin tocar el vacío',
+    ),
+    SegmentPlan(
+      SegmentKind.patrol,
+      [Rect.fromLTWH(0, floor, 130, 33), Rect.fromLTWH(176, floor, 208, 33)],
+      ledges: [Rect.fromLTWH(80, 153, 56, 12), Rect.fromLTWH(236, 129, 80, 12)],
+      enemies: [(left: 340, right: 370, floor: floor, pickle: false)],
+      shooters: [
+        CourseShooterPlan(290, 129, enemy: FoodEnemy.onion, interval: 2.4),
+      ],
+      risingTraps: [
+        RisingTrapPlan(150, width: 26, phase: .2),
+        RisingTrapPlan(60, phase: 1.5),
+      ],
+      boxes: [(x: 250, y: 66, floor: 129, power: 0)],
+      pickups: [CoursePickupPlan(Rect.fromLTWH(275, 58, 14, 14))],
+      sectionTitle: 'FLORES QUE DEVORAN',
+      routeLabel: 'Espera la advertencia antes de cruzar',
+    ),
+    SegmentPlan(
+      SegmentKind.loose,
+      [Rect.fromLTWH(0, floor, 96, 33), Rect.fromLTWH(320, floor, 64, 33)],
+      movingPlatforms: [
+        MovingPlatformPlan(
+          Rect.fromLTWH(100, 150, 48, 8),
+          Offset(0, -30),
+          period: 3.8,
+        ),
+        MovingPlatformPlan(
+          Rect.fromLTWH(176, 148, 52, 8),
+          Offset(40, 0),
+          period: 4.4,
+          phase: 1.1,
+        ),
+        MovingPlatformPlan(
+          Rect.fromLTWH(270, 150, 48, 8),
+          Offset(0, -26),
+          period: 3.2,
+          phase: .5,
+        ),
+      ],
+      risingTraps: [
+        RisingTrapPlan(150, width: 26, phase: .3),
+        RisingTrapPlan(250, width: 26, phase: 1.5),
+      ],
+      shooters: [
+        CourseShooterPlan(352, floor, enemy: FoodEnemy.mushroom, interval: 2.6),
+      ],
+      hazardVolumes: [HazardVolumePlan(Rect.fromLTWH(96, floor, 224, 33))],
+      pickups: [CoursePickupPlan(Rect.fromLTWH(200, 92, 14, 14))],
+      sectionTitle: 'PANTANO VENENOSO',
+      routeLabel: 'Espera a las plataformas; el pantano quema',
+    ),
+    SegmentPlan(
+      SegmentKind.loose,
+      [Rect.fromLTWH(0, floor, 70, 33), Rect.fromLTWH(330, floor, 54, 33)],
+      movingPlatforms: [
+        MovingPlatformPlan(
+          Rect.fromLTWH(76, 156, 48, 8),
+          Offset(44, 0),
+          period: 4.2,
+        ),
+        MovingPlatformPlan(
+          Rect.fromLTWH(172, 150, 50, 8),
+          Offset(36, -26),
+          period: 4.0,
+          phase: 1.3,
+        ),
+        MovingPlatformPlan(
+          Rect.fromLTWH(270, 152, 48, 8),
+          Offset(0, -26),
+          period: 3.4,
+          phase: .4,
+        ),
+      ],
+      loose: Rect.fromLTWH(18, 120, 48, 9),
+      risingTraps: [
+        RisingTrapPlan(150, width: 26, phase: .4),
+        RisingTrapPlan(260, width: 26, phase: 1.6),
+      ],
+      shooters: [
+        CourseShooterPlan(354, floor, enemy: FoodEnemy.mushroom, interval: 2.8),
+      ],
+      hazardVolumes: [HazardVolumePlan(Rect.fromLTWH(70, floor, 260, 33))],
+      pickups: [
+        CoursePickupPlan(Rect.fromLTWH(212, 68, 14, 14)),
+        CoursePickupPlan(Rect.fromLTWH(32, 62, 14, 14), heart: true),
+      ],
+      routeLabel: 'Calcula el vaivén y no mires abajo',
+    ),
+    SegmentPlan(
+      SegmentKind.loose,
+      [Rect.fromLTWH(0, floor, 80, 33), Rect.fromLTWH(288, floor, 96, 33)],
+      movingPlatforms: [
+        MovingPlatformPlan(
+          Rect.fromLTWH(86, 150, 50, 8),
+          Offset(0, -40),
+          period: 4.0,
+        ),
+        MovingPlatformPlan(
+          Rect.fromLTWH(168, 150, 54, 8),
+          Offset(48, 0),
+          period: 4.4,
+          phase: 1.4,
+        ),
+        MovingPlatformPlan(
+          Rect.fromLTWH(276, 156, 46, 8),
+          Offset(0, -30),
+          period: 3.2,
+          phase: .8,
+        ),
+      ],
+      risingTraps: [
+        RisingTrapPlan(130, width: 26, height: 31, phase: .2),
+        RisingTrapPlan(240, width: 26, height: 30, phase: 1.3),
+      ],
+      hazardVolumes: [HazardVolumePlan(Rect.fromLTWH(80, floor, 208, 33))],
+      pickups: [CoursePickupPlan(Rect.fromLTWH(216, 111, 14, 14), heart: true)],
+      sectionTitle: 'EL ABRAZO DEL PANTANO',
+      routeLabel: 'No hay suelo continuo: salta con ritmo',
+    ),
+    SegmentPlan(
+      SegmentKind.pantry,
+      [Rect.fromLTWH(0, floor, 384, 33)],
+      tunnelRoofs: [
+        Rect.fromLTWH(36, 108, 120, 42),
+        Rect.fromLTWH(210, 108, 130, 42),
+      ],
+      cannons: [
+        CourseCannonPlan(
+          x: 350,
+          laneY: 152,
+          direction: -1,
+          interval: 2.4,
+          speed: 150,
+          range: 300,
+        ),
+      ],
+      pickups: [
+        CoursePickupPlan(Rect.fromLTWH(90, 158, 14, 14)),
+        CoursePickupPlan(Rect.fromLTWH(260, 158, 14, 14), heart: true),
+      ],
+      sectionTitle: 'RAÍCES PROHIBIDAS',
+      routeLabel: 'Agáchate: las raíces escupen proyectiles',
+    ),
+    SegmentPlan(
+      SegmentKind.rest,
+      [Rect.fromLTWH(0, floor, 384, 33)],
+      ledges: [
+        Rect.fromLTWH(100, 153, 80, 12),
+        Rect.fromLTWH(230, 153, 80, 12),
+      ],
+      enemies: [(left: 300, right: 340, floor: floor, pickle: true)],
+      shooters: [
+        CourseShooterPlan(130, 153, enemy: FoodEnemy.carrot, interval: 2.6),
+      ],
+      risingTraps: [RisingTrapPlan(200, phase: .6)],
+      boxes: [(x: 40, y: 110, floor: floor, power: 2)],
+      pickups: [
+        CoursePickupPlan(Rect.fromLTWH(270, 124, 14, 14), heart: true),
+        CoursePickupPlan(Rect.fromLTWH(330, 124, 14, 14)),
+      ],
+      sectionTitle: 'ZONA DE RECUPERACIÓN',
+      routeLabel: 'Recupera fuerzas: el Guardián Vegetal despierta',
+    ),
+  ];
+
+  static const forestArena = SegmentPlan(
+    SegmentKind.ridge,
+    [full],
+    ledges: [
+      Rect.fromLTWH(58, 154, 50, 9),
+      Rect.fromLTWH(138, 132, 54, 9),
+      Rect.fromLTWH(102, 100, 32, 9),
+      Rect.fromLTWH(284, 140, 54, 9),
+    ],
+    pickups: [CoursePickupPlan(Rect.fromLTWH(40, 120, 14, 14), heart: true)],
+    routeLabel: 'Guardián Vegetal: raíces y semillas',
+  );
+
+  static const chapterExitForest = SegmentPlan(
+    SegmentKind.rest,
+    [full],
+    pickups: [
+      CoursePickupPlan(Rect.fromLTWH(86, 158, 14, 14), heart: true),
+      CoursePickupPlan(Rect.fromLTWH(147, 158, 14, 14)),
+    ],
+    sectionTitle: 'SALIDA DEL JARDÍN',
+    routeLabel: 'Lleva el segundo fragmento hasta la bandera',
   );
 
   static const catalog = [

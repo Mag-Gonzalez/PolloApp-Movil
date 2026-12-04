@@ -5,7 +5,9 @@ import 'adventure.dart';
 import 'pixel_art.dart';
 
 class AdventureArt {
-  AdventureArt(this.atlas);
+  AdventureArt(this.atlas, {this.chef});
+
+  final Image? chef;
 
   final Image atlas;
   final _paint = Paint()
@@ -234,13 +236,22 @@ class AdventureArt {
       BossPhase.hurt => 5,
       BossPhase.defeated => boss.elapsed < .24 ? 6 : 7,
     };
-    _frame(
-      canvas,
-      boss.world.index,
-      frame,
-      Offset(boss.center, adventureFloor),
-      large: true,
-    );
+    if (boss.isChef && chef != null) {
+      canvas.drawImageRect(
+        chef!,
+        Rect.fromLTWH(frame * 48.0, 0, 48, 48),
+        Rect.fromLTWH(boss.bodyX.roundToDouble() - 24, 135, 48, 48),
+        _paint,
+      );
+    } else {
+      _frame(
+        canvas,
+        boss.world.index,
+        frame,
+        Offset(boss.center, adventureFloor),
+        large: true,
+      );
+    }
     if (boss.phase == BossPhase.exposed) {
       const arrow = ['X...X', '.X.X.', '..X..'];
       pixelSprite(canvas, arrow, {'X': green}, boss.center - 4, 128);
@@ -248,7 +259,10 @@ class AdventureArt {
   }
 
   void health(Canvas canvas, ArenaBoss boss) {
-    sign(canvas, boss.world.bossName, 14, 9, boss.world.tint);
+    sign(canvas, boss.name, 14, 9, boss.world.tint);
+    if (boss.isChef && boss.active) {
+      sign(canvas, boss.chefStage, 120, 9, boss.world.tint);
+    }
     const x = 14.0;
     const y = 25.0;
     _box(canvas, const Rect.fromLTWH(12, 23, 95, 10), dark);

@@ -1,13 +1,27 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'campaign_progress.dart';
 import 'campaign_ui.dart';
+import 'game_chapter.dart';
 import 'game_screen.dart';
 
-enum _Page { menu, story, chapter, controls, archive }
+enum _Page {
+  menu,
+  story,
+  chapter,
+  chapterTwoStory,
+  chapterThreeStory,
+  ending,
+  victory,
+  chapters,
+  development,
+  controls,
+  archive,
+}
 
 class CampaignScreen extends StatefulWidget {
   const CampaignScreen({super.key});
@@ -22,8 +36,14 @@ class _CampaignScreenState extends State<CampaignScreen>
   final _focus = FocusNode();
   final _save = const CampaignProgress();
   _Page _page = _Page.menu;
-  bool _hasFragment = false;
+  bool _hasValley = false;
+  bool _hasForest = false;
+  bool get _hasKitchen => _chapterStats[2] != null;
+  List<ChapterStats?> _chapterStats = [null, null, null];
+  ChapterStats? _finalRun;
+  bool get _hasFragment => _hasValley || _hasForest;
   bool _launching = false;
+  late final Future<void> _initialProgress;
   int _selection = 0;
   int _storyIndex = 0;
 
@@ -52,7 +72,7 @@ class _CampaignScreenState extends State<CampaignScreen>
       vsync: this,
       duration: const Duration(seconds: 12),
     );
-    _loadProgress();
+    _initialProgress = _loadProgress();
   }
 
   @override
@@ -62,8 +82,21 @@ class _CampaignScreenState extends State<CampaignScreen>
   }
 
   Future<void> _loadProgress() async {
-    final value = await _save.hasValleyFragment();
-    if (mounted) setState(() => _hasFragment |= value);
+    final flags = await Future.wait([
+      _save.hasValleyFragment(),
+      _save.hasForestFragment(),
+    ]);
+    final stats = await Future.wait([
+      for (var chapter = 1; chapter <= 3; chapter++)
+        _save.chapterStats(chapter),
+    ]);
+    if (mounted) {
+      setState(() {
+        _chapterStats = stats;
+        _hasValley |= flags[0] || flags[1] || _hasKitchen;
+        _hasForest |= flags[1] || _hasKitchen;
+      });
+    }
   }
 
   void _syncAmbience() {
@@ -86,9 +119,65 @@ class _CampaignScreenState extends State<CampaignScreen>
     _focus.requestFocus();
   }
 
-  void _start() {
+  Future<void> _start() async {
+    await _initialProgress;
+    if (!mounted || _page != _Page.menu || _launching) return;
+    _launching = true;
+    try {
+      if (_hasFragment) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('¿Empezar una nueva aventura?'),
+            content: const Text('Se borrarán los fragmentos guardados.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('CANCELAR'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('NUEVA AVENTURA'),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+        await _save.reset();
+        if (!mounted) return;
+        _hasValley = _hasForest = false;
+        _chapterStats = [null, null, null];
+        _finalRun = null;
+      }
+      _storyIndex = 0;
+      _change(_Page.story);
+    } finally {
+      _launching = false;
+    }
+  }
+
+  void _continue() {
+    _finalRun = null;
+    _change(
+      _hasKitchen
+          ? _Page.victory
+          : _hasForest
+          ? _Page.chapterThreeStory
+          : _Page.chapterTwoStory,
+    );
+  }
+
+  void _replayAdventure() {
     _storyIndex = 0;
     _change(_Page.story);
+  }
+
+  void _nextEnding() {
+    if (_storyIndex == 0) {
+      setState(() => _storyIndex = 1);
+    } else {
+      _change(_Page.victory);
+    }
   }
 
   void _advanceStory() {
@@ -99,17 +188,37 @@ class _CampaignScreenState extends State<CampaignScreen>
     }
   }
 
-  Future<void> _play() async {
+  Future<void> _play(GameChapter chapter, {bool practice = false}) async {
     if (_launching) return;
     _launching = true;
-    final completed = await Navigator.of(context)
-        .push<bool>(MaterialPageRoute(builder: (_) => const GameScreen()));
+    final exit = await Navigator.of(context).push<GameExit>(
+      MaterialPageRoute(
+        builder: (_) => GameScreen(
+          chapter: chapter,
+          practice: practice,
+          onFinalRun: (stats) => _finalRun = stats,
+        ),
+      ),
+    );
     if (!mounted) return;
     _launching = false;
-    if (completed == true) _hasFragment = true;
-    _change(_Page.menu);
     await _loadProgress();
+    if (!mounted) return;
+    if (exit == GameExit.ending) {
+      _storyIndex = 0;
+      _change(_Page.ending);
+    } else if (practice) {
+      _change(_Page.development);
+    } else if (exit == GameExit.nextChapter) {
+      _change(
+        chapter.isValley ? _Page.chapterTwoStory : _Page.chapterThreeStory,
+      );
+    } else {
+      _change(exit == GameExit.completed ? _Page.archive : _Page.menu);
+    }
   }
+
+  void _startChapterTwo() => _change(_Page.chapterTwoStory);
 
   KeyEventResult _key(FocusNode node, KeyEvent e) {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
@@ -124,7 +233,7 @@ class _CampaignScreenState extends State<CampaignScreen>
       final direction = key == LogicalKeyboardKey.arrowUp ? -1 : 1;
       setState(() {
         do {
-          _selection = (_selection + direction) % 4;
+          _selection = (_selection + direction) % _menuActions.length;
         } while (_selection == 1 && !_hasFragment);
       });
       return KeyEventResult.handled;
@@ -139,7 +248,17 @@ class _CampaignScreenState extends State<CampaignScreen>
       case _Page.story:
         _advanceStory();
       case _Page.chapter:
-        _play();
+        _play(GameChapter.valley);
+      case _Page.chapterTwoStory:
+        _play(GameChapter.forest);
+      case _Page.chapterThreeStory:
+        _play(GameChapter.kitchen);
+      case _Page.ending:
+        _nextEnding();
+      case _Page.victory:
+      case _Page.chapters:
+      case _Page.development:
+        return KeyEventResult.ignored;
       case _Page.controls:
       case _Page.archive:
         _change(_Page.menu);
@@ -149,9 +268,11 @@ class _CampaignScreenState extends State<CampaignScreen>
 
   List<VoidCallback?> get _menuActions => [
     _start,
-    _hasFragment ? () => _change(_Page.archive) : null,
+    _hasFragment ? _continue : null,
+    () => _change(_Page.chapters),
     () => _change(_Page.controls),
     () => Navigator.of(context).maybePop(),
+    if (kDebugMode) () => _change(_Page.development),
   ];
 
   @override
@@ -216,27 +337,16 @@ class _CampaignScreenState extends State<CampaignScreen>
                                   ),
                                 ],
                               ),
-                              _Page.archive => _panel(
-                                'GRAN RECETA',
-                                const Text(
-                                  'Fragmento I · Valle de hamburguesas\nCapítulo II en preparación',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    color: campaignCream,
-                                    height: 1.6,
-                                  ),
-                                ),
-                                [
-                                  CampaignButton(
-                                    'REJUGAR VALLE',
-                                    () => _change(_Page.chapter),
-                                  ),
-                                  CampaignButton(
-                                    'MENÚ',
-                                    () => _change(_Page.menu),
-                                  ),
-                                ],
+                              _Page.chapterTwoStory => _chapterTwoStoryCard(),
+                              _Page.chapterThreeStory =>
+                                _chapterThreeStoryCard(),
+                              _Page.ending => _endingCard(),
+                              _Page.victory => _victory(),
+                              _Page.chapters => _chapterSelector(),
+                              _Page.development => _chapterSelector(
+                                practice: true,
                               ),
+                              _Page.archive => _archive(),
                             },
                           ),
                         ),
@@ -275,15 +385,17 @@ class _CampaignScreenState extends State<CampaignScreen>
       ),
       const SizedBox(height: 8),
       SizedBox(
-        width: 214,
+        width: 244,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (i, label) in [
               'START',
               'CONTINUAR',
+              'SELECCIONAR NIVEL',
               'CONTROLES',
               'SALIR',
+              if (kDebugMode) 'DESARROLLO',
             ].indexed)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
@@ -381,7 +493,318 @@ class _CampaignScreenState extends State<CampaignScreen>
         ),
       ],
     ),
-    [CampaignButton('ENTRAR AL VALLE', _play, selected: true)],
+    [
+      CampaignButton(
+        'ENTRAR AL VALLE',
+        () => _play(GameChapter.valley),
+        selected: true,
+      ),
+    ],
+  );
+
+  Widget _chapterTwoStoryCard() => _panel(
+    'CAPÍTULO II',
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AspectRatio(
+          aspectRatio: 192 / 105,
+          child: Image.asset(
+            'assets/game/campaign/story_forest.png',
+            width: double.infinity,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.none,
+            semanticLabel: 'El pollo observa un jardín de plantas carnívoras bajo una luz verdosa.',
+          ),
+        ),
+        const SizedBox(height: 17),
+        const CampaignHeading('RAÍCES DE LA CORRUPCIÓN', scale: 2),
+        const SizedBox(height: 10),
+        const Text(
+          'Tras derrotar al Rey Hamburguesa, el pequeño pollo siguió el rastro de la Gran Receta hasta un bosque donde las plantas habían cobrado vida. Entre sus raíces se escondía el segundo fragmento.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 15, height: 1.35, color: campaignCream),
+        ),
+      ],
+    ),
+    [
+      CampaignButton(
+        'CONTINUAR AVENTURA',
+        () => _play(GameChapter.forest),
+        selected: true,
+      ),
+    ],
+  );
+
+  Widget _illustratedCard({
+    required String title,
+    required String image,
+    required String art,
+    required String description,
+    required String button,
+    required VoidCallback next,
+    String? quote,
+  }) => _panel(
+    title,
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AspectRatio(
+          aspectRatio: 192 / 105,
+          child: Image.asset(
+            'assets/game/campaign/$image.png',
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.none,
+            semanticLabel: art,
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          description,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 15,
+            height: 1.35,
+            color: campaignCream,
+          ),
+        ),
+        if (quote != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            quote,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontWeight: FontWeight.bold,
+              color: campaignGold,
+            ),
+          ),
+        ],
+      ],
+    ),
+    [CampaignButton(button, next, selected: true)],
+  );
+
+  Widget _chapterThreeStoryCard() => _illustratedCard(
+    title: 'CAPÍTULO III — EL ÚLTIMO INGREDIENTE',
+    image: 'story_kitchen',
+    art: 'El pollo observa la fortaleza del chef entre hornos encendidos y jaulas.',
+    description: 'Con dos fragmentos de la Gran Receta recuperados, el pequeño pollo llegó a la cocina prohibida. Los hornos estaban encendidos y el banquete estaba a punto de comenzar. Solo quedaba derrotar al Chef del Caos y liberar a sus compañeros.',
+    quote: 'El destino del reino estaba en sus pequeñas patas.',
+    button: 'ÚLTIMA MISIÓN',
+    next: () => _play(GameChapter.kitchen),
+  );
+
+  Widget _endingCard() => _storyIndex == 0
+      ? _illustratedCard(
+          title: 'LA LIBERTAD',
+          image: 'ending_freedom',
+          art:
+              'Las jaulas se abren y los pollos se reúnen con el protagonista.',
+          description: 'El Chef del Caos fue derrotado. Con los tres fragmentos reunidos, la Gran Receta recuperó su poder y todos los pollos fueron liberados.',
+          button: 'CONTINUAR',
+          next: _nextEnding,
+        )
+      : _illustratedCard(
+          title: 'UN PEQUEÑO HÉROE',
+          image: 'ending_dawn',
+          art: 'El protagonista y sus compañeros contemplan el amanecer en el Reino Gastronómico.',
+          description: 'El gran banquete jamás se celebró. La paz regresó al Reino Gastronómico y aquel pequeño pollo demostró que incluso el más pequeño puede cambiar el destino de todo un reino.',
+          quote: 'Esta vez, el pollo no fue el plato principal.',
+          button: 'VER RESULTADOS',
+          next: _nextEnding,
+        );
+
+  Widget _victory() {
+    final stats = [
+      _chapterStats[0],
+      _chapterStats[1],
+      _chapterStats[2] ?? _finalRun,
+    ];
+    final recorded = stats.whereType<ChapterStats>().toList();
+    final score = recorded.fold(0, (sum, run) => sum + run.score);
+    final seconds = recorded.fold(0, (sum, run) => sum + run.seconds);
+    final time =
+        '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+    return _panel(
+      '¡AVENTURA COMPLETADA!',
+      Column(
+        children: [
+          Image.asset(
+            'assets/game/campaign/recipe.png',
+            width: 84,
+            height: 84,
+            filterQuality: FilterQuality.none,
+            semanticLabel: 'Gran Receta restaurada',
+          ),
+          const CampaignHeading('GRAN RECETA', scale: 2),
+          const SizedBox(height: 12),
+          Text(
+            'FRAGMENTOS: 3/3\nCAPÍTULOS: 3/3\nPOLLOS: RESCATADOS\n\n'
+            'PUNTUACIÓN TOTAL: $score\nTIEMPO TOTAL: $time',
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: campaignCream, height: 1.5),
+          ),
+          if (recorded.length < stats.length)
+            Text(
+              'Estadísticas disponibles para ${recorded.length}/3 capítulos.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: campaignGold),
+            ),
+          const SizedBox(height: 12),
+          const CampaignHeading('FIN DEL JUEGO', scale: 2),
+        ],
+      ),
+      [
+        CampaignButton('REPETIR AVENTURA', _replayAdventure, selected: true),
+        CampaignButton('SELECCIONAR NIVEL', () => _change(_Page.chapters)),
+        CampaignButton('MENÚ PRINCIPAL', () => _change(_Page.menu)),
+      ],
+    );
+  }
+
+  Widget _chapterSelector({bool practice = false}) => _panel(
+    practice ? 'DESARROLLO' : 'SELECCIONAR CAPÍTULO',
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _chapterRow(
+          number: '01',
+          title: GameChapter.valley.title,
+          art: 'menu.png',
+          status: _hasValley ? 'COMPLETADO' : 'DISPONIBLE',
+          open: practice
+              ? () => _play(GameChapter.valley, practice: true)
+              : () => _change(_Page.chapter),
+        ),
+        _chapterRow(
+          number: '02',
+          title: GameChapter.forest.title,
+          art: 'story_forest.png',
+          status: _hasForest
+              ? 'COMPLETADO'
+              : _hasValley || practice
+              ? 'DISPONIBLE'
+              : 'BLOQUEADO',
+          open: practice
+              ? () => _play(GameChapter.forest, practice: true)
+              : _hasValley
+              ? _startChapterTwo
+              : null,
+        ),
+        _chapterRow(
+          number: '03',
+          title: GameChapter.kitchen.title,
+          art: 'story_kitchen.png',
+          status: _hasKitchen
+              ? 'COMPLETADO'
+              : _hasForest || practice
+              ? 'DISPONIBLE'
+              : 'BLOQUEADO',
+          open: practice
+              ? () => _play(GameChapter.kitchen, practice: true)
+              : _hasForest
+              ? () => _change(_Page.chapterThreeStory)
+              : null,
+        ),
+        if (!practice) ...[const SizedBox(height: 12), _fragmentCount()],
+      ],
+    ),
+    [CampaignButton('VOLVER', () => _change(_Page.menu))],
+  );
+
+  Widget _chapterRow({
+    required String number,
+    required String title,
+    required String art,
+    required String status,
+    VoidCallback? open,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: OutlinedButton(
+      onPressed: open,
+      style: OutlinedButton.styleFrom(
+        foregroundColor: campaignCream,
+        disabledForegroundColor: campaignCream,
+        padding: const EdgeInsets.all(6),
+      ),
+      child: Row(
+        children: [
+          Image.asset(
+            'assets/game/campaign/$art',
+            width: 54,
+            height: 36,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.none,
+            excludeFromSemantics: true,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('[$number] $title'),
+                Text(status, style: const TextStyle(color: campaignGold)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _fragmentCount() => Text(
+    'FRAGMENTOS: ${(_hasValley ? 1 : 0) + (_hasForest ? 1 : 0) + (_hasKitchen ? 1 : 0)}/3',
+    style: const TextStyle(color: campaignGold),
+  );
+
+  Widget _archive() => _panel(
+    'GRAN RECETA',
+    Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _fragmentLine('Fragmento I · Valle de hamburguesas', _hasValley),
+        const SizedBox(height: 6),
+        _fragmentLine('Fragmento II · Jardín carnívoro', _hasForest),
+        const SizedBox(height: 6),
+        _fragmentLine(GameChapter.kitchen.fragmentLabel, _hasKitchen),
+        _fragmentCount(),
+        if (_hasForest && !_hasKitchen) ...[
+          const SizedBox(height: 14),
+          Text(
+            GameChapter.forest.continuation,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: campaignGold,
+              fontSize: 14,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ],
+    ),
+    [
+      if (_hasValley && !_hasForest)
+        CampaignButton('CONTINUAR AL JARDÍN', _startChapterTwo, selected: true),
+      if (_hasValley)
+        CampaignButton('REJUGAR VALLE', () => _change(_Page.chapter)),
+      if (_hasForest) CampaignButton('REJUGAR JARDÍN', _startChapterTwo),
+      if (_hasForest)
+        CampaignButton(
+          _hasKitchen ? 'REJUGAR COCINA' : 'CONTINUAR A LA COCINA',
+          () => _change(_Page.chapterThreeStory),
+        ),
+      CampaignButton('MENÚ', () => _change(_Page.menu)),
+    ],
+  );
+
+  Widget _fragmentLine(String label, bool recovered) => Text(
+    '$label  ${recovered ? '· RECUPERADO' : '· PENDIENTE'}',
+    textAlign: TextAlign.center,
+    style: TextStyle(
+      color: recovered ? campaignGold : campaignCream,
+      height: 1.6,
+      fontWeight: recovered ? FontWeight.bold : FontWeight.normal,
+    ),
   );
 
   Widget _panel(String title, Widget content, List<Widget> buttons) =>

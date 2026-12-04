@@ -18,6 +18,30 @@ class MainActivity : FlutterActivity() {
                         prefs.edit().putBoolean("valleyFragment", true).apply()
                         result.success(null)
                     }
+                    "readForestFragment" -> result.success(prefs.getBoolean("forestFragment", false))
+                    "saveForestFragment" -> {
+                        prefs.edit().putBoolean("forestFragment", true).apply()
+                        result.success(null)
+                    }
+                    "readChapterStats" -> {
+                        val chapter = call.arguments as? Int
+                        result.success(prefs.getString("chapterStats.$chapter", null))
+                    }
+                    "saveChapterStats" -> {
+                        val chapter = call.argument<Int>("chapter")
+                        val stats = call.argument<String>("stats")
+                        if (chapter != null && stats != null &&
+                            !prefs.contains("chapterStats.$chapter")) {
+                            prefs.edit().putString("chapterStats.$chapter", stats).apply()
+                        }
+                        result.success(null)
+                    }
+                    "resetCampaign" -> {
+                        val edit = prefs.edit().remove("valleyFragment").remove("forestFragment")
+                        for (chapter in 1..3) edit.remove("chapterStats.$chapter")
+                        edit.apply()
+                        result.success(null)
+                    }
                     "saveMax" -> {
                         val distance = call.arguments as? Int
                         if (distance == null) {

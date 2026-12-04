@@ -12,6 +12,7 @@ import 'campaign_progress.dart';
 import 'character_animation.dart';
 import 'distance_record.dart';
 import 'endless_course.dart';
+import 'game_chapter.dart';
 import 'pixel_art.dart';
 import 'world_art.dart';
 
@@ -36,36 +37,51 @@ enum PowerUp {
 }
 
 class CravGame extends FlameGame {
-  CravGame({int? seed});
+  CravGame({
+    int? seed,
+    GameChapter chapter = GameChapter.valley,
+    this.saveProgress = true,
+  }) : chapter = chapter,
+       _openingPlatforms = _platformsFor(chapter),
+       _openingBlocks = _blocksFor(chapter),
+       _bricks = _bricksFor(chapter),
+       _openingEnemies = _enemiesFor(chapter),
+       _decor = _decorFor(chapter);
 
   static const sceneWidth = 384.0;
   static const sceneHeight = 216.0;
   static const startingLives = 3;
   static const _startX = 27.0;
-  static const _openingWidth = 512.0;
   static const _pixelsPerMeter = 4.0;
-  static const _levelOneBossIndex = SegmentPlan.levelOneBossIndex;
-  static const _exitIndex = _levelOneBossIndex + 1;
-  static const _chapterEnd =
-      _openingWidth + (_exitIndex + 1) * SegmentPlan.width;
-  static const finishX = _chapterEnd - 78;
-  static const _exitPlan = SegmentPlan(
-    SegmentKind.rest,
-    [SegmentPlan.full],
-    sectionTitle: 'SALIDA DEL VALLE',
-    routeLabel: 'Lleva el fragmento hasta la bandera',
-  );
   static const _retreat = SegmentPlan.width * 2;
   static const _floor = 183.0;
   static const _tile = 18.0;
   static const _playerWidth = PlayerKinematics.width;
   static const _standingPlayerHeight = PlayerKinematics.height;
-  static const _burger = Rect.fromLTWH(320, 130, 86, 53);
+  static const _valleyBurger = Rect.fromLTWH(320, 130, 86, 53);
+  static const _forestLog = Rect.fromLTWH(338, 150, 84, 33);
 
-  static const _firstCheckpoint = 430.0;
   static const _fixedStep = PlayerKinematics.step;
-  static const _boost = Rect.fromLTWH(378, 130, 19, 2);
-  static const _secret = Rect.fromLTWH(383, 64, 12, 18);
+
+  final GameChapter chapter;
+  final bool saveProgress;
+  bool _startedAtDebugSegment = false;
+  Future<void>? progressSave;
+  bool get savesCampaignProgress => saveProgress && !_startedAtDebugSegment;
+  double get _openingWidth => chapter.openingWidth;
+  int get _bossIndex => chapter.bossIndex;
+  int get _exitIndex => chapter.exitIndex;
+  double get _chapterEnd => chapter.chapterEnd;
+  double get finishX => chapter.finishX;
+  double get _firstCheckpoint => chapter.openingCheckpoint;
+  SegmentPlan get _exitPlan => chapter.exit;
+  Rect get _boost => chapter.isValley
+      ? const Rect.fromLTWH(378, 130, 19, 2)
+      : const Rect.fromLTWH(370, 150, 19, 2);
+  Rect get _secret => chapter.isValley
+      ? const Rect.fromLTWH(383, 64, 12, 18)
+      : const Rect.fromLTWH(360, 84, 12, 18);
+  Rect? get _landmark => chapter.isValley ? _valleyBurger : null;
 
   final hud = ValueNotifier<GameHud>((
     score: 0,
@@ -105,42 +121,88 @@ class CravGame extends FlameGame {
   bool _jumpHeld = false;
   double _jumpBuffer = 0;
 
-  final _openingPlatforms = const [
-    Rect.fromLTWH(0, _floor, _openingWidth, 33),
-    Rect.fromLTWH(210, 159, 64, 24),
-    Rect.fromLTWH(292, 159, 28, 24),
-    _burger,
-  ];
-  final _openingBlocks = [
-    _SauceBlock(const Rect.fromLTWH(65, 110, _tile, _tile), _floor),
-    _SauceBlock(
-      const Rect.fromLTWH(440, 110, _tile, _tile),
-      _floor,
-      PowerUp.hot,
-    ),
-  ];
+  final List<Rect> _openingPlatforms;
+  final List<_SauceBlock> _openingBlocks;
 
   /// Ladrillos decorativos que también son sólidos, como en la referencia.
-  final _bricks = const [
-    Rect.fromLTWH(216, 90, _tile, _tile),
-    Rect.fromLTWH(234, 90, _tile, _tile),
-  ];
+  final List<Rect> _bricks;
 
-  /// Botellas, tarros y limones repartidos por el escenario.
-  final _decor = const [
-    _Decor('ketchup', 58, 162),
-    _Decor('mustard', 70, 162),
-    _Decor('lemon', 154, 173),
-    _Decor('jar', 250, 138),
-    _Decor('ketchup', 333, 109),
-    _Decor('mustard', 345, 109),
-    _Decor('ketchup', 428, 162),
-    _Decor('mustard', 440, 162),
-    _Decor('lemon', 490, 173),
-  ];
+  /// Botellas, tarros, limones, enredaderas y helechos del escenario.
+  final List<_Decor> _decor;
 
-  final _openingEnemies = [
-    _Enemy(116, 144, _floor),
+  final List<_Enemy> _openingEnemies;
+
+  static List<Rect> _platformsFor(GameChapter chapter) => chapter.isKitchen
+      ? const [
+          Rect.fromLTWH(0, _floor, 384, 33),
+          Rect.fromLTWH(198, 155, 62, 12),
+        ]
+      : chapter.isValley
+      ? const [
+          Rect.fromLTWH(0, _floor, 512, 33),
+          Rect.fromLTWH(210, 159, 64, 24),
+          Rect.fromLTWH(292, 159, 28, 24),
+          _valleyBurger,
+        ]
+      : const [
+          Rect.fromLTWH(0, _floor, 448, 33),
+          Rect.fromLTWH(196, 159, 64, 24),
+          Rect.fromLTWH(278, 159, 30, 24),
+          _forestLog,
+        ];
+
+  static List<_SauceBlock> _blocksFor(GameChapter chapter) => chapter.isKitchen
+      ? [_SauceBlock(const Rect.fromLTWH(74, 109, _tile, _tile), _floor)]
+      : chapter.isValley
+      ? [
+          _SauceBlock(const Rect.fromLTWH(65, 110, _tile, _tile), _floor),
+          _SauceBlock(
+            const Rect.fromLTWH(440, 110, _tile, _tile),
+            _floor,
+            PowerUp.hot,
+          ),
+        ]
+      : [
+          _SauceBlock(const Rect.fromLTWH(65, 110, _tile, _tile), _floor),
+          _SauceBlock(
+            const Rect.fromLTWH(120, 110, _tile, _tile),
+            _floor,
+            PowerUp.hot,
+          ),
+        ];
+
+  static List<Rect> _bricksFor(GameChapter chapter) => chapter.isValley
+      ? const [
+          Rect.fromLTWH(216, 90, _tile, _tile),
+          Rect.fromLTWH(234, 90, _tile, _tile),
+        ]
+      : const [];
+
+  static List<_Decor> _decorFor(GameChapter chapter) => chapter.isKitchen
+      ? const []
+      : chapter.isValley
+      ? const [
+          _Decor('ketchup', 58, 162),
+          _Decor('mustard', 70, 162),
+          _Decor('lemon', 154, 173),
+          _Decor('jar', 250, 138),
+          _Decor('ketchup', 333, 109),
+          _Decor('mustard', 345, 109),
+          _Decor('ketchup', 428, 162),
+          _Decor('mustard', 440, 162),
+          _Decor('lemon', 490, 173),
+        ]
+      : const [
+          _Decor('vine', 150, 18),
+          _Decor('fern', 74, 176),
+          _Decor('vine', 296, 26),
+          _Decor('fern', 214, 176),
+          _Decor('vine', 414, 14),
+          _Decor('fern', 330, 144),
+        ];
+
+  static List<_Enemy> _enemiesFor(GameChapter chapter) => [
+    if (!chapter.isKitchen) _Enemy(116, 144, _floor),
   ];
 
   late final WorldArt _worldArt;
@@ -208,11 +270,22 @@ class CravGame extends FlameGame {
       'parallax.png',
       'miga.png',
       'objetos.png',
+      'corteza.png',
     ]);
-    _worldArt = WorldArt(art[0], art[1], art[2]);
-    _terrain = _worldArt.bakeTerrain(_openingPlatforms, _burger, _bricks);
+    _worldArt = WorldArt(
+      art[0],
+      art[1],
+      art[2],
+      bark: chapter.isValley ? null : art[3],
+      forest: chapter.isForest,
+      kitchen: chapter.isKitchen,
+    );
+    _terrain = _worldArt.bakeTerrain(_openingPlatforms, _landmark, _bricks);
     _characters = await images.load('personajes.png');
-    _adventureArt = AdventureArt(await images.load('aventura.png'));
+    _adventureArt = AdventureArt(
+      await images.load('aventura.png'),
+      chef: chapter.isKitchen ? await images.load('chef.png') : null,
+    );
     _record = await _recordStore.load();
     _recordAtStart = _submittedRecord = _record;
     _publishRun();
@@ -343,8 +416,8 @@ class CravGame extends FlameGame {
     run.value = (
       meters: meters,
       record: _record,
-      difficulty: 1,
-      theme: CourseTheme.golden,
+      difficulty: chapter.fragmentNumber,
+      theme: chapter.isValley ? CourseTheme.golden : CourseTheme.emerald,
       newRecord: meters > _recordAtStart,
     );
     progress.value = (100 * (_furthest - _startX) / (finishX - _startX))
@@ -353,7 +426,7 @@ class CravGame extends FlameGame {
   }
 
   void flushRecord() {
-    if (_record <= _submittedRecord) return;
+    if (!savesCampaignProgress || _record <= _submittedRecord) return;
     _submittedRecord = _record;
     unawaited(_recordStore.save(_record));
   }
@@ -365,13 +438,18 @@ class CravGame extends FlameGame {
         _openingWidth + _nextChunk * SegmentPlan.width < ahead) {
       final index = _nextChunk++;
       final start = _openingWidth + index * SegmentPlan.width;
-      final plan = index < _levelOneBossIndex
-          ? SegmentPlan.levelOne[index]
-          : index == _levelOneBossIndex
-          ? SegmentPlan.valleyArena
+      final plan = index < _bossIndex
+          ? chapter.segments[index]
+          : index == _bossIndex
+          ? chapter.arena
           : _exitPlan;
-      final boss = index == _levelOneBossIndex
-          ? ArenaBoss(AdventureWorld.valley, start, 1)
+      final boss = index == _bossIndex
+          ? ArenaBoss(
+              chapter.world,
+              start,
+              chapter.fragmentNumber,
+              isChef: chapter.isKitchen,
+            )
           : null;
       if (boss != null) _pendingArena = boss;
       final puzzleKind = plan.puzzleKind;
@@ -379,10 +457,13 @@ class CravGame extends FlameGame {
         _CourseChunk(
           index,
           plan,
-          AdventureWorld.valley,
-          puzzle: puzzleKind == null ? null : SegmentPuzzle(puzzleKind, start),
+          chapter.world,
+          start,
+          puzzle: puzzleKind == null
+              ? null
+              : SegmentPuzzle(puzzleKind, start, switchPad: plan.switchPad),
           boss: boss,
-          recovery: plan.sectionTitle != null && index < _levelOneBossIndex,
+          recovery: plan.sectionTitle != null && index < _bossIndex,
           time: _worldTime,
         ),
       );
@@ -464,6 +545,16 @@ class CravGame extends FlameGame {
   int get debugRisingTrapCount =>
       _chunks.fold(0, (count, chunk) => count + chunk.risingTraps.length);
   @visibleForTesting
+  Iterable<Rect> get debugRisingTrapHazards => _chunks
+      .expand((chunk) => chunk.risingTraps)
+      .where((trap) => trap.activeAt(_worldTime))
+      .map((trap) => trap.rect);
+  @visibleForTesting
+  Iterable<Rect> get debugRisingTrapWarnings => _chunks
+      .expand((chunk) => chunk.risingTraps)
+      .where((trap) => trap.warningAt(_worldTime))
+      .map((trap) => trap.rect);
+  @visibleForTesting
   int get debugCannonCount =>
       _chunks.fold(0, (count, chunk) => count + chunk.cannons.length);
   @visibleForTesting
@@ -497,9 +588,17 @@ class CravGame extends FlameGame {
       )
       .map((chunk) => chunk.start + chunk.plan.ground.first.right);
 
-  void debugStartAtLevelOneSegment(int segmentIndex) {
-    if (segmentIndex < 0 || segmentIndex > _levelOneBossIndex) {
-      throw RangeError.range(segmentIndex, 0, _levelOneBossIndex);
+  void debugStartAtLevelOneSegment(int segmentIndex) =>
+      debugStartAtSegment(segmentIndex);
+
+  void debugStartAtSegmentWithoutSaving(int segmentIndex) {
+    _startedAtDebugSegment = true;
+    debugStartAtSegment(segmentIndex);
+  }
+
+  void debugStartAtSegment(int segmentIndex) {
+    if (segmentIndex < 0 || segmentIndex > _bossIndex) {
+      throw RangeError.range(segmentIndex, 0, _bossIndex);
     }
     restart();
     final start = _openingWidth + segmentIndex * SegmentPlan.width;
@@ -633,7 +732,13 @@ class CravGame extends FlameGame {
       }
     }
     for (final chunk in _chunks) {
-      chunk.updateCannons(dt);
+      if (chapter.isKitchen && fragmentRecovered) {
+        for (final cannon in chunk.cannons) {
+          cannon.projectiles.clear();
+        }
+      } else {
+        chunk.updateCannons(dt);
+      }
       for (final cannon in chunk.cannons) {
         _resolveProjectiles(cannon.projectiles);
       }
@@ -713,7 +818,12 @@ class CravGame extends FlameGame {
       _vx = _vy = 0;
       _facingRight = true;
       _chicken.reset(CharacterClip.celebrate);
-      unawaited(const CampaignProgress().completeValley());
+      if (savesCampaignProgress) {
+        progressSave = const CampaignProgress().completeChapter(
+          chapter.fragmentNumber,
+          (score: hud.value.score, seconds: elapsedSeconds),
+        );
+      }
       return;
     }
 
@@ -993,6 +1103,7 @@ class CravGame extends FlameGame {
       cameraX,
       visualTime,
       CourseClimate.at(0),
+      light: chapter.isValley ? null : chapter.backdropLight,
     );
     canvas.save();
     canvas.translate(-cameraX, -_cameraY.roundToDouble());
@@ -1019,12 +1130,41 @@ class CravGame extends FlameGame {
         );
       }
       for (final trap in chunk.risingTraps) {
-        if (trap.activeAt(visualTime) || trap.warningAt(visualTime)) {
-          _worldArt.drawRisingTrap(
+        final active = trap.activeAt(_worldTime);
+        final warning = trap.warningAt(_worldTime);
+        if (trap.plan.overhead) {
+          _worldArt.drawPress(
             canvas,
             trap.rect,
-            warning: trap.warningAt(visualTime),
+            active: active,
+            warning: warning,
           );
+        } else if (active || warning) {
+          _worldArt.drawRisingTrap(canvas, trap.rect, warning: warning);
+        }
+      }
+      for (final x in chunk.plan.cages) {
+        final dx = chunk.start + x;
+        final cageFloor = chunk.plan.tunnelRoofs.isEmpty ? _floor : 106.0;
+        _worldArt.drawCage(canvas, dx, cageFloor, open: fragmentRecovered);
+        if (!fragmentRecovered || chunk.index == _exitIndex) {
+          canvas.drawImageRect(
+            _characters,
+            Rect.fromLTWH(
+              48.0 * (reducedMotion ? 0 : (visualTime * 5 + x).floor() % 4),
+              0,
+              48,
+              48,
+            ),
+            Rect.fromLTWH(
+              dx + (fragmentRecovered ? 17 : -15),
+              cageFloor - 32,
+              30,
+              32,
+            ),
+            _pixelPaint,
+          );
+          if (!fragmentRecovered) _worldArt.drawCageBars(canvas, dx, cageFloor);
         }
       }
       for (final cannon in chunk.cannons) {
@@ -1297,6 +1437,41 @@ class CravGame extends FlameGame {
           pixelSprite(canvas, jar, jarPalette, decor.x, decor.y, scale: 1);
         case 'lemon':
           pixelSprite(canvas, lemon, lemonPalette, decor.x, decor.y, scale: 1);
+        case 'vine':
+          final stem = const Color(0xff4f7a34);
+          pixelRect(canvas, decor.x, decor.y, 2, 66, stem);
+          for (var i = 0; i < 5; i++) {
+            final ly = decor.y + 8.0 + i * 12;
+            final side = i.isEven ? 1 : -1;
+            pixelRect(
+              canvas,
+              decor.x + (side > 0 ? 2 : -4),
+              ly,
+              4,
+              3,
+              const Color(0xff71a24a),
+            );
+          }
+        case 'fern':
+          const fern = Color(0xff5c8f3e);
+          const fernLight = Color(0xff7fb257);
+          for (final (dx, dy, height) in [
+            (-9.0, -8.0, 10.0),
+            (-4.0, -13.0, 14.0),
+            (1.0, -15.0, 15.0),
+            (6.0, -11.0, 12.0),
+            (10.0, -6.0, 8.0),
+          ]) {
+            pixelRect(canvas, decor.x + dx, decor.y + dy, 3, height, fern);
+            pixelRect(
+              canvas,
+              decor.x + dx + 1,
+              decor.y + dy + 2,
+              1,
+              height - 4,
+              fernLight,
+            );
+          }
       }
     }
   }
@@ -1513,9 +1688,9 @@ class _CourseRisingTrap {
 
   Rect get rect => Rect.fromLTWH(
     plan.x + offsetX,
-    SegmentPlan.floor - plan.height,
+    plan.overhead ? 35 : SegmentPlan.floor - plan.height,
     plan.width,
-    plan.height,
+    plan.overhead ? SegmentPlan.floor - 35 : plan.height,
   );
 }
 
@@ -1587,7 +1762,8 @@ class _CourseChunk {
   _CourseChunk(
     this.index,
     this.plan,
-    this.world, {
+    this.world,
+    this.start, {
     required this.puzzle,
     required this.boss,
     required this.recovery,
@@ -1627,6 +1803,13 @@ class _CourseChunk {
         ),
     ];
     enemies = [
+      if (plan.flyer case final flyer?)
+        _Enemy(
+          start + flyer.left,
+          start + flyer.right,
+          flyer.floor,
+          food: FoodEnemy.bat,
+        ),
       for (final (slot, enemy) in plan.enemies.indexed)
         _Enemy(
           start + enemy.left,
@@ -1648,6 +1831,7 @@ class _CourseChunk {
   final int index;
   final SegmentPlan plan;
   final AdventureWorld world;
+  final double start;
   final SegmentPuzzle? puzzle;
   final ArenaBoss? boss;
   final bool recovery;
@@ -1674,7 +1858,6 @@ class _CourseChunk {
   double _loadedTime = 0;
   double _cooldown = 0;
 
-  double get start => CravGame._openingWidth + index * SegmentPlan.width;
   double get end => start + SegmentPlan.width;
   double? get checkpoint => index.isEven ? start + 30 : null;
   bool get looseVisible => _cooldown == 0;

@@ -124,3 +124,139 @@ chicken(three, 48, 78, flip=True)
 draw.line((156, 24, 156, 14), fill='#604250')
 draw.polygon([(157, 14), (171, 15), (161, 21), (157, 21)], fill='#ac4a41')
 three.save(OUT / 'story_3.png', optimize=True)
+
+# Moonlit roots frame the guardian and the second recipe fragment.
+forest = Image.new('RGBA', (192, 105), '#192b32')
+draw = ImageDraw.Draw(forest)
+draw.ellipse((94, 6, 133, 45), fill='#536b51')
+for x, w in [(8, 11), (35, 9), (59, 13), (82, 7), (144, 10), (174, 12)]:
+    draw.polygon([(x, 0), (x+w, 0), (x+w-3, 70), (x+w+12, 89),
+                  (x-12, 89), (x+2, 69)], fill='#263c36')
+draw.polygon([(0, 79), (35, 75), (63, 85), (95, 93), (125, 81),
+              (154, 78), (191, 83), (191, 104), (0, 104)], fill='#171f29')
+draw.polygon([(0, 82), (36, 78), (71, 89), (110, 94), (154, 81),
+              (191, 86), (191, 94), (152, 87), (112, 101), (67, 95),
+              (40, 84), (0, 89)], fill='#4c5740')
+creatures = Image.open(GAME / 'aventura.png').convert('RGBA')
+guardian = creatures.crop((0, 44, 48, 88))
+forest.alpha_composite(guardian, (140, 45))
+chicken(forest, 40, 80, flip=True)
+draw = ImageDraw.Draw(forest)
+draw.polygon([(100, 66), (109, 60), (119, 63), (122, 75), (111, 83),
+              (99, 78)], fill='#ae7f55')
+draw.polygon([(102, 67), (110, 63), (117, 66), (118, 74), (110, 79),
+              (102, 76)], fill=GOLD)
+draw.line((106, 69, 114, 68), fill='#a56649')
+draw.line((106, 73, 113, 72), fill='#a56649')
+for x, y in [(94, 64), (124, 58), (124, 80), (100, 56)]:
+    draw.line((x-2, y, x+2, y), fill=GOLD)
+    draw.line((x, y-2, x, y+2), fill=GOLD)
+forest.save(OUT / 'story_forest.png', optimize=True)
+
+
+def kitchen_scene():
+    scene = Image.new('RGBA', (192, 105), '#29222a')
+    draw = ImageDraw.Draw(scene)
+    for y in range(0, 88, 9):
+        for x in range(-8 if y % 2 else 0, 192, 16):
+            draw.rectangle((x, y, x + 14, y + 7), fill='#3a2c32')
+    for y in (13, 29):
+        draw.rectangle((0, y, 191, y + 5), fill=INK)
+        draw.line((0, y + 1, 191, y + 1), fill='#965842', width=2)
+    for x in (10, 133, 164):
+        draw.rectangle((x + 7, 17, x + 12, 57), fill='#905442')
+        draw.rectangle((x, 47, x + 27, 88), fill='#50404a', outline=INK)
+        draw.rectangle((x + 4, 57, x + 23, 82), fill='#a93f2e', outline=INK)
+        for dx, h in ((7, 5), (11, 9), (16, 6), (20, 12)):
+            draw.rectangle((x + dx, 79 - h, x + dx + 2, 79), fill='#ffa952')
+    draw.rectangle((0, 88, 191, 104), fill='#302932')
+    draw.rectangle((0, 89, 191, 90), fill='#a56850')
+    for x in range(6, 192, 22):
+        draw.rectangle((x, 94, x + 2, 95), fill='#6e5555')
+    return scene
+
+
+def cage(draw, x, floor, opened=False):
+    draw.rectangle((x - 12, floor - 22, x + 12, floor), outline='#b68d78', width=2)
+    if opened:
+        draw.rectangle((x + 12, floor - 21, x + 23, floor - 2), outline='#8a6156')
+    else:
+        for dx in (-8, -4, 0, 4, 8):
+            draw.line((x + dx, floor - 20, x + dx, floor), fill='#b68d78')
+
+
+opening = kitchen_scene()
+draw = ImageDraw.Draw(opening)
+fortress(draw, 67, 23, '#644057')
+draw.rectangle((88, 69, 96, 86), fill='#dc663e')
+for x in (124, 153):
+    draw.line((x, 30, x, 45), fill='#bd8a71')
+    prisoner = atlas.crop((0, 0, 48, 48)).resize((24, 24), Image.Resampling.NEAREST)
+    opening.alpha_composite(prisoner, (x - 12, 41))
+    cage(draw, x, 65)
+chicken(opening, 40, 91, flip=True)
+opening.save(OUT / 'story_kitchen.png', optimize=True)
+
+freedom = kitchen_scene()
+draw = ImageDraw.Draw(freedom)
+for x in (42, 81, 120):
+    cage(draw, x, 66, opened=True)
+for x, frame in ((35, 0), (62, 1), (89, 2), (121, 3)):
+    chicken(freedom, x, 92, frame=frame, flip=x < 89)
+book(draw, 139, 68)
+freedom.save(OUT / 'ending_freedom.png', optimize=True)
+
+dawn = Image.new('RGBA', (192, 105))
+draw = ImageDraw.Draw(dawn)
+for y in range(105):
+    draw.line((0, y, 191, y), fill=(110 + y, 57 + y, 101 + y // 3))
+draw.ellipse((107, 23, 142, 58), fill='#ffdb91')
+draw.polygon([(0, 63), (38, 38), (67, 67), (106, 50), (145, 70), (191, 48),
+              (191, 104), (0, 104)], fill='#8f5270')
+fortress(draw, 116, 32, '#a5757c')
+draw.polygon([(0, 78), (30, 74), (78, 74), (94, 84), (139, 85), (191, 77),
+              (191, 104), (0, 104)], fill='#452c43')
+for x in (18, 40, 60, 81):
+    chicken(dawn, x, 83, flip=True)
+dawn.save(OUT / 'ending_dawn.png', optimize=True)
+
+recipe = Image.new('RGBA', (32, 32))
+draw = ImageDraw.Draw(recipe)
+draw.polygon([(15, 0), (19, 6), (27, 5), (26, 12), (31, 17), (25, 21),
+              (26, 27), (18, 26), (14, 31), (10, 26), (3, 27), (5, 20),
+              (0, 16), (6, 11), (4, 5), (11, 6)], fill='#a36239')
+book(draw, 5, 5)
+recipe.save(OUT / 'recipe.png', optimize=True)
+
+chef = Image.new('RGBA', (48 * 8, 48))
+for frame in range(8):
+    sprite = Image.new('RGBA', (48, 48))
+    draw = ImageDraw.Draw(sprite)
+    lift = 2 if frame in (1, 2) else 0
+    draw.rectangle((8, 44, 19, 47), fill=INK)
+    draw.rectangle((29, 44, 40, 47), fill=INK)
+    draw.polygon([(6, 43), (7, 30), (14, 23), (34, 23), (41, 30), (43, 43),
+                  (38, 46), (11, 46)], fill='#6c3548', outline=INK)
+    draw.rectangle((11, 33, 36, 41), fill='#8b4550')
+    draw.polygon([(19, 30), (33, 30), (35, 44), (17, 44)],
+                 fill='#d4c3ad', outline=INK)
+    draw.rectangle((16, 16 - lift, 32, 27), fill='#d08961', outline=INK)
+    draw.rectangle((13, 11 - lift, 34, 17 - lift), fill='#e6bf9d', outline=INK)
+    draw.polygon([(11, 11 - lift), (11, 6 - lift), (15, 3 - lift),
+                  (21, 4 - lift), (24, 1), (29, 2), (31, 5 - lift),
+                  (36, 5 - lift), (38, 9 - lift), (35, 13 - lift),
+                  (14, 13 - lift)], fill='#f5e4c7', outline=INK)
+    draw.line((20, 20, 22, 21), fill=INK, width=2)
+    draw.line((27, 21, 30, 20), fill=INK, width=2)
+    draw.rectangle((21, 25, 28, 26), fill=INK)
+    draw.line((17, 29, 25, 32, 33, 28), fill='#ed634e', width=2)
+    draw.rectangle((24, 35, 25, 37), fill='#704955')
+    if frame == 3:
+        draw.rectangle((1, 29, 9, 34), fill='#ed634e')
+        draw.rectangle((37, 29, 46, 34), fill='#ed634e')
+    if frame == 4:
+        draw.rectangle((22, 23, 27, 26), fill='#643642')
+    if frame >= 6:
+        sprite = sprite.rotate(90, expand=False)
+    chef.alpha_composite(sprite, (48 * frame, 0))
+chef.save(GAME / 'chef.png', optimize=True)

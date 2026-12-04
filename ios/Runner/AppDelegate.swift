@@ -27,6 +27,31 @@ import UIKit
       case "saveValleyFragment":
         UserDefaults.standard.set(true, forKey: "campaign.valleyFragment")
         result(nil)
+      case "readForestFragment":
+        result(UserDefaults.standard.bool(forKey: "campaign.forestFragment"))
+      case "saveForestFragment":
+        UserDefaults.standard.set(true, forKey: "campaign.forestFragment")
+        result(nil)
+      case "readChapterStats":
+        let chapter = call.arguments as? Int ?? 0
+        result(UserDefaults.standard.string(forKey: "campaign.chapterStats.\(chapter)"))
+      case "saveChapterStats":
+        if let args = call.arguments as? [String: Any],
+           let chapter = args["chapter"] as? Int,
+           let stats = args["stats"] as? String {
+          let key = "campaign.chapterStats.\(chapter)"
+          if UserDefaults.standard.string(forKey: key) == nil {
+            UserDefaults.standard.set(stats, forKey: key)
+          }
+        }
+        result(nil)
+      case "resetCampaign":
+        for chapter in 1...3 {
+          UserDefaults.standard.removeObject(forKey: "campaign.chapterStats.\(chapter)")
+        }
+        UserDefaults.standard.removeObject(forKey: "campaign.valleyFragment")
+        UserDefaults.standard.removeObject(forKey: "campaign.forestFragment")
+        result(nil)
       case "saveMax":
         guard let distance = call.arguments as? Int else {
           result(FlutterError(code: "distance", message: "Expected an integer distance", details: nil))

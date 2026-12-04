@@ -20,7 +20,7 @@ void main() {
 
     game.update(1 / 60);
     game.right = true;
-    for (var i = 0; i < 20; i++) {
+    for (var i = 0; i < 45; i++) {
       game.update(1 / 60);
     }
     await tester.pump();

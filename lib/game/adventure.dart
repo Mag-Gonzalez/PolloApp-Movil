@@ -67,7 +67,9 @@ enum BossPhase { waiting, intro, warning, attack, exposed, hurt, defeated }
 const adventureFloor = 183.0;
 
 class SegmentPuzzle {
-  SegmentPuzzle(this.kind, this.start) : crateX = start + 109;
+  SegmentPuzzle(this.kind, this.start, {this.switchPad}) : crateX = start + 109;
+
+  final Rect? switchPad;
 
   final PuzzleKind kind;
   final double start;
@@ -92,8 +94,10 @@ class SegmentPuzzle {
   );
 
   List<Rect> get pads => switch (kind) {
-    PuzzleKind.switchDoor ||
-    PuzzleKind.timed => [Rect.fromLTWH(start + 84, 108, 20, 18)],
+    PuzzleKind.switchDoor || PuzzleKind.timed => [
+      switchPad?.shift(Offset(start, 0)) ??
+          Rect.fromLTWH(start + 84, 108, 20, 18),
+    ],
     PuzzleKind.sequence => [
       Rect.fromLTWH(start + 76, 108, 20, 18),
       Rect.fromLTWH(start + 131, 108, 20, 18),
@@ -190,45 +194,96 @@ class SegmentPuzzle {
 }
 
 class ArenaBoss {
-  ArenaBoss(this.world, this.start, this.level)
+  ArenaBoss(this.world, this.start, this.level, {this.isChef = false})
     : maxHealth = 3 + math.min(2, (level - 1) ~/ 6),
       health = 3 + math.min(2, (level - 1) ~/ 6);
 
   final AdventureWorld world;
   final double start;
   final int level;
+  static const chefLeftLedge = Rect.fromLTWH(119, 129, 38, 9);
+  static const chefRightLedge = Rect.fromLTWH(302, 137, 42, 9);
+
+  final bool isChef;
+  String get chefStage => switch (health) {
+    3 => 'EL CHEF FURIOSO',
+    2 => 'LA RECETA DEL CAOS',
+    _ => 'LA COCINA COLAPSA',
+  };
+  String get name => isChef ? 'Chef del Caos' : world.bossName;
   final int maxHealth;
   int health;
   BossPhase phase = BossPhase.waiting;
   double elapsed = 0;
   double targetX = 0;
   int _turn = 0;
+  int _seedDirection = 1;
   double get center => start + 248;
   double get checkpoint => start + 39;
-  Rect get body => Rect.fromLTWH(center - 18, 148, 36, 35);
+  double get bodyX {
+    if (!isChef || health != 3 || phase != BossPhase.attack) return center;
+    final travel = (attackProgress / .72).clamp(0.0, 1.0);
+    final reach = _seedDirection < 0 ? 204 : 77;
+    return center + _seedDirection * reach * (1 - (2 * travel - 1).abs());
+  }
+
+  Rect get body => Rect.fromLTWH(bodyX - 18, 148, 36, 35);
   Rect get entry => Rect.fromLTWH(start + 8, -200, 10, 383);
   Rect get exit => Rect.fromLTWH(start + 350, -200, 12, 383);
   bool get cleared => phase == BossPhase.defeated;
   bool get active => phase != BossPhase.waiting && !cleared;
   bool get isValleyLevelOne => world == AdventureWorld.valley && level == 1;
+  bool get isForest => world == AdventureWorld.forest;
+
+  /// El Guardián Vegetal alterna raíces (saltar) y semillas (agacharse).
+  bool get _forestSeedTurn => isForest && _turn.isEven;
+  bool get _forestCombo => isForest && !_forestSeedTurn && health == 1;
+
+  /// Semillas a la altura del pecho: el jugador debe agacharse.
+  bool get forestSeedAttack =>
+      _forestSeedTurn &&
+      (phase == BossPhase.warning || phase == BossPhase.attack);
+
   BossAttack get pattern => level > 6 && _turn.isEven
       ? BossAttack.values[(world.attack.index + 2) % BossAttack.values.length]
       : world.attack;
 
-  double get warningTime =>
-      isValleyLevelOne ? 1.15 : .83 - math.min(.19, ((level - 1) ~/ 6) * .045);
-  double get attackTime => switch (pattern) {
-    BossAttack.wave => isValleyLevelOne ? 2.2 : 1.15,
-    BossAttack.roots => .78,
-    BossAttack.embers => 1.35,
-    BossAttack.icicles => .90,
-    BossAttack.sweep => 1.15,
-    BossAttack.dive => 1.13,
-  };
-  double get exposedTime => isValleyLevelOne ? 7.2 : 2.45;
+  double get warningTime => isChef
+      ? 1.2
+      : isValleyLevelOne
+      ? 1.15
+      : isForest
+      ? .92
+      : .83 - math.min(.19, ((level - 1) ~/ 6) * .045);
+  double get attackTime => isChef
+      ? (health == 3 ? 6 : 8)
+      : switch (pattern) {
+          BossAttack.wave => isValleyLevelOne ? 2.2 : 1.15,
+          BossAttack.roots => isForest ? 1.15 : .78,
+          BossAttack.embers => 1.35,
+          BossAttack.icicles => .90,
+          BossAttack.sweep => 1.15,
+          BossAttack.dive => 1.13,
+        };
+  double get exposedTime => isChef
+      ? 5
+      : isValleyLevelOne
+      ? 7.2
+      : isForest
+      ? 2.7
+      : 2.45;
   double get attackProgress => (elapsed / attackTime).clamp(0.0, 1.0);
 
   Rect? get _warningPlatform {
+    if (isChef) {
+      if (health != 1 ||
+          phase != BossPhase.warning && phase != BossPhase.attack) {
+        return null;
+      }
+      return (_seedDirection < 0 ? chefLeftLedge : chefRightLedge).shift(
+        Offset(start, 0),
+      );
+    }
     if (!isValleyLevelOne ||
         phase != BossPhase.warning && phase != BossPhase.attack) {
       return null;
@@ -246,14 +301,27 @@ class ArenaBoss {
   bool isCollapsing(Rect platform) =>
       phase == BossPhase.attack && _warningPlatform == platform;
 
-  String get instruction => switch (pattern) {
-    BossAttack.wave => 'Salta la onda',
-    BossAttack.roots => 'Sal de las raíces',
-    BossAttack.embers => 'Esquiva las brasas',
-    BossAttack.icicles => 'Evita las columnas',
-    BossAttack.sweep => 'Salta el barrido',
-    BossAttack.dive => 'Esquiva la embestida',
-  };
+  String get instruction => isChef
+      ? switch (health) {
+          3 => 'Salta la embestida y las ondas',
+          2 => 'Agáchate ante las ráfagas',
+          _ => 'Evita el fuego y las ráfagas',
+        }
+      : switch (pattern) {
+          BossAttack.wave => 'Salta la onda',
+          BossAttack.roots =>
+            isForest
+                ? (_forestSeedTurn
+                      ? 'Agáchate ante las semillas'
+                      : _forestCombo
+                      ? 'Salta las raíces y esquiva la semilla'
+                      : 'Salta las raíces')
+                : 'Sal de las raíces',
+          BossAttack.embers => 'Esquiva las brasas',
+          BossAttack.icicles => 'Evita las columnas',
+          BossAttack.sweep => 'Salta el barrido',
+          BossAttack.dive => 'Esquiva la embestida',
+        };
 
   Iterable<Rect> get solids sync* {
     if (!cleared) yield exit;
@@ -262,6 +330,36 @@ class ArenaBoss {
 
   Iterable<Rect> get warnings sync* {
     if (phase != BossPhase.warning) return;
+    if (isChef) {
+      if (health == 3) {
+        yield Rect.fromLTWH(start + 27, 177, 304, 5);
+      } else {
+        yield Rect.fromLTWH(start + 26, 149, 315, 10);
+        if (health == 1) {
+          for (final x in _chefVents) {
+            yield Rect.fromLTWH(x - 14, 175, 28, 7);
+          }
+        }
+      }
+      return;
+    }
+    if (isForest) {
+      if (_forestSeedTurn) {
+        // Franja a la altura del pecho: hay que agacharse.
+        yield Rect.fromLTWH(start + 26, 149, 332, 10);
+      } else {
+        yield Rect.fromLTWH(targetX - 17, 177, 34, 4);
+        if (_forestCombo) {
+          yield Rect.fromLTWH(start + 26, 149, 332, 10);
+          final twin = (targetX + _seedDirection * 96).clamp(
+            start + 50,
+            start + 320,
+          );
+          yield Rect.fromLTWH(twin - 17, 177, 34, 4);
+        }
+      }
+      return;
+    }
     switch (pattern) {
       case BossAttack.wave || BossAttack.sweep || BossAttack.dive:
         yield Rect.fromLTWH(start + 28, 178, 301, 3);
@@ -278,6 +376,43 @@ class ArenaBoss {
   Iterable<Rect> get hazards sync* {
     if (phase != BossPhase.attack) return;
     final t = attackProgress;
+    if (isChef) {
+      yield* _chefHazards();
+      return;
+    }
+    if (isForest) {
+      if (_forestSeedTurn) {
+        final travel = 184 * t;
+        yield Rect.fromLTWH(center + _seedDirection * travel - 7, 149, 14, 10);
+        if (health <= 1) {
+          yield Rect.fromLTWH(
+            center - _seedDirection * travel - 7,
+            149,
+            14,
+            10,
+          );
+        }
+      } else {
+        if (t < .73) yield Rect.fromLTWH(targetX - 14, 155, 28, 28);
+        if (_forestCombo && t >= .68) {
+          final travel = 180 * (t - .68) / .32;
+          yield Rect.fromLTWH(
+            center + _seedDirection * travel - 7,
+            149,
+            14,
+            10,
+          );
+        }
+        if (_forestCombo && t < .73) {
+          final twin = (targetX + _seedDirection * 96).clamp(
+            start + 50,
+            start + 320,
+          );
+          yield Rect.fromLTWH(twin - 14, 155, 28, 28);
+        }
+      }
+      return;
+    }
     switch (pattern) {
       case BossAttack.wave:
         if (isValleyLevelOne) {
@@ -309,6 +444,48 @@ class ArenaBoss {
           30,
           19,
         );
+    }
+  }
+
+  Iterable<double> get _chefVents => [
+    targetX,
+    (targetX + (targetX < center ? 90 : -90)).clamp(start + 42, start + 327),
+  ];
+
+  Iterable<Rect> _chefHazards() sync* {
+    if (health == 3) {
+      for (final launch in [.0, 3.45, 5.05]) {
+        final age = elapsed - launch;
+        if (age < 0 || age > 1.8) continue;
+        for (final direction in [-1, 1]) {
+          final x = center + direction * (22 + age * 141);
+          if (x > start + 22 && x < start + 344) {
+            yield Rect.fromLTWH(x - 9, 172, 18, 11);
+          }
+        }
+      }
+      return;
+    }
+    if (health == 1 &&
+        (elapsed < .85 ||
+            elapsed >= 2.5 && elapsed < 3.35 ||
+            elapsed >= 5.2 && elapsed < 6.05)) {
+      for (final x in _chefVents) {
+        yield Rect.fromLTWH(x - 14, 151, 28, 32);
+      }
+    }
+    final launches = health == 2
+        ? [.0, 1.35, 2.7, 4.05, 5.4, 6.65]
+        : [1.1, 3.6, 4.65, 6.25];
+    for (final launch in launches) {
+      final age = elapsed - launch;
+      if (age < 0 || age > 2) continue;
+      for (final direction in [-1, 1]) {
+        final x = center + direction * (18 + age * 149);
+        if (x > start + 22 && x < start + 344) {
+          yield Rect.fromLTWH(x - 7, 149, 14, 9);
+        }
+      }
     }
   }
 
@@ -361,6 +538,7 @@ class ArenaBoss {
   void _telegraph(Rect player) {
     _turn++;
     targetX = player.center.dx.clamp(start + 50, start + 320);
+    _seedDirection = player.center.dx >= center ? 1 : -1;
     _enter(BossPhase.warning);
   }
 
