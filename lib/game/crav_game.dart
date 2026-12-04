@@ -42,7 +42,7 @@ class CravGame extends FlameGame {
   static const sceneHeight = 216.0;
   static const startingLives = 3;
   static const _startX = 27.0;
-  static const _openingWidth = 1168.0;
+  static const _openingWidth = 512.0;
   static const _pixelsPerMeter = 4.0;
   static const _levelOneBossIndex = SegmentPlan.levelOneBossIndex;
   static const _exitIndex = _levelOneBossIndex + 1;
@@ -60,13 +60,12 @@ class CravGame extends FlameGame {
   static const _tile = 18.0;
   static const _playerWidth = PlayerKinematics.width;
   static const _standingPlayerHeight = PlayerKinematics.height;
-  static const _burger = Rect.fromLTWH(182, 130, 86, 53);
+  static const _burger = Rect.fromLTWH(320, 130, 86, 53);
 
-  static const _firstCheckpoint = 805.0;
-  static const _openingGate = 1151.0;
+  static const _firstCheckpoint = 430.0;
   static const _fixedStep = PlayerKinematics.step;
-  static const _boost = Rect.fromLTWH(954, 143, 19, 2);
-  static const _secret = Rect.fromLTWH(553, 61, 12, 18);
+  static const _boost = Rect.fromLTWH(378, 130, 19, 2);
+  static const _secret = Rect.fromLTWH(383, 64, 12, 18);
 
   final hud = ValueNotifier<GameHud>((
     score: 0,
@@ -108,69 +107,40 @@ class CravGame extends FlameGame {
 
   final _openingPlatforms = const [
     Rect.fromLTWH(0, _floor, _openingWidth, 33),
+    Rect.fromLTWH(210, 159, 64, 24),
+    Rect.fromLTWH(292, 159, 28, 24),
     _burger,
-    Rect.fromLTWH(341, 132, 54, 15),
-    Rect.fromLTWH(470, 130, 86, 32),
-    Rect.fromLTWH(625, 118, 58, 15),
-    Rect.fromLTWH(743, 154, 45, 29),
-    Rect.fromLTWH(538, 79, 40, 10),
-    Rect.fromLTWH(848, 159, 29, 24),
-    Rect.fromLTWH(930, 143, 55, 40),
-    Rect.fromLTWH(1002, 106, 72, 77),
   ];
   final _openingBlocks = [
-    for (final x in [65.0, 85.0, 705.0])
-      _SauceBlock(Rect.fromLTWH(x, 110, _tile, _tile), _floor),
-    _SauceBlock(const Rect.fromLTWH(209, 62, _tile, _tile), _burger.top),
+    _SauceBlock(const Rect.fromLTWH(65, 110, _tile, _tile), _floor),
     _SauceBlock(
-      const Rect.fromLTWH(431, 110, _tile, _tile),
+      const Rect.fromLTWH(440, 110, _tile, _tile),
       _floor,
       PowerUp.hot,
-    ),
-    _SauceBlock(
-      const Rect.fromLTWH(591, 110, _tile, _tile),
-      _floor,
-      PowerUp.mustard,
     ),
   ];
 
   /// Ladrillos decorativos que también son sólidos, como en la referencia.
   final _bricks = const [
-    Rect.fromLTWH(47, 110, _tile, _tile),
-    Rect.fromLTWH(189, 62, _tile, _tile),
-    Rect.fromLTWH(229, 62, _tile, _tile),
-    Rect.fromLTWH(411, 110, _tile, _tile),
-    Rect.fromLTWH(571, 110, _tile, _tile),
-    Rect.fromLTWH(611, 110, _tile, _tile),
-    Rect.fromLTWH(685, 110, _tile, _tile),
+    Rect.fromLTWH(216, 90, _tile, _tile),
+    Rect.fromLTWH(234, 90, _tile, _tile),
   ];
 
   /// Botellas, tarros y limones repartidos por el escenario.
   final _decor = const [
-    _Decor('ketchup', 75, 162),
-    _Decor('mustard', 85, 162),
-    _Decor('lemon', 160, 173),
-    _Decor('jar', 232, 51),
-    _Decor('ketchup', 350, 111),
-    _Decor('mustard', 360, 111),
-    _Decor('ketchup', 448, 162),
-    _Decor('mustard', 456, 162),
-    _Decor('lemon', 300, 173),
-    _Decor('jar', 630, 107),
-    _Decor('ketchup', 640, 97),
-    _Decor('mustard', 650, 97),
-    _Decor('ketchup', 755, 133),
-    _Decor('mustard', 765, 133),
-    _Decor('ketchup', 820, 162),
-    _Decor('mustard', 832, 162),
+    _Decor('ketchup', 58, 162),
+    _Decor('mustard', 70, 162),
+    _Decor('lemon', 154, 173),
+    _Decor('jar', 250, 138),
+    _Decor('ketchup', 333, 109),
+    _Decor('mustard', 345, 109),
+    _Decor('ketchup', 428, 162),
+    _Decor('mustard', 440, 162),
+    _Decor('lemon', 490, 173),
   ];
 
   final _openingEnemies = [
     _Enemy(116, 144, _floor),
-    _Enemy(276, 313, _floor),
-    _Enemy(485, 530, 130),
-    _Enemy(824, 829, _floor, pickle: true),
-    _Enemy(1014, 1048, 106, pickle: true),
   ];
 
   late final WorldArt _worldArt;
@@ -710,7 +680,6 @@ class CravGame extends FlameGame {
 
     _updateRewards(dt);
     _checkCheckpoint(_firstCheckpoint);
-    _checkCheckpoint(_openingGate);
     for (final chunk in _chunks) {
       if (chunk.checkpoint != null) _checkCheckpoint(chunk.checkpoint!);
     }
@@ -1254,9 +1223,9 @@ class CravGame extends FlameGame {
     if (_leftLimit == 0) {
       _worldArt.drawCheckpoint(
         canvas,
-        _openingGate,
+        _firstCheckpoint,
         _floor,
-        active: _checkpoint >= _openingGate,
+        active: _checkpoint >= _firstCheckpoint,
       );
     }
 

@@ -19,7 +19,7 @@ class AdventureControls {
     game.right = true;
     final incomingCannon = game.debugProjectiles.any(
       (shot) =>
-          (shot.center.dy - 154).abs() < 1 &&
+          (shot.center.dy - 152).abs() < 2 &&
           shot.center.dx >= player.left - 6 &&
           shot.center.dx <= player.right + 30 &&
           player.bottom >= 179,
@@ -55,14 +55,14 @@ class AdventureControls {
             .where(
               (rect) =>
                   rect.right > player.left &&
-                  rect.left < player.right + (player.left < 1168 ? 36 : 57) &&
+                  rect.left < player.right + (player.left < 512 ? 36 : 57) &&
                   rect.top < player.bottom + 10 &&
                   rect.bottom > player.top,
             )
             .firstOrNull;
         final nearEnemy = enemy != null;
         if (enemy != null &&
-            player.left >= 1168 &&
+            player.left >= 512 &&
             !game.debugCrouched &&
             !game.debugGrounded &&
             game.debugVelocity.dy > 0 &&
@@ -72,7 +72,7 @@ class AdventureControls {
           game.right = false;
           game.left = game.debugVelocity.dx > 7;
         }
-        if (!game.debugGrounded && player.left >= 9232 && player.left < 11920) {
+        if (!game.debugGrounded && player.left >= 1664 && player.left < 2048) {
           _routeBetweenRafts(game, player);
         }
         final nearPit =
@@ -83,7 +83,7 @@ class AdventureControls {
         final ledgeEnds =
             game.debugGrounded &&
             !game.debugCrouched &&
-            player.left >= 1168 &&
+            player.left >= 512 &&
             player.bottom < 182 &&
             _needsLedgeJump(game, player);
         if (game.debugGrounded &&
@@ -120,8 +120,9 @@ class AdventureControls {
         horizontal = (horizontal + 660 / 120).clamp(-123, 123);
         x += horizontal / 120;
         bottom += fallSpeed / 120;
-        if (fallSpeed <= 0 || previous > rect.top || bottom < rect.top)
+        if (fallSpeed <= 0 || previous > rect.top || bottom < rect.top) {
           continue;
+        }
         if (x > rect.left - 5 &&
             player.center.dx < rect.right &&
             (target == null || rect.right > target.right)) {

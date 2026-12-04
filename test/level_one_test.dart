@@ -13,7 +13,7 @@ void main() {
     expect(SegmentPlan.levelOne, hasLength(SegmentPlan.levelOneBossIndex));
     expect(
       SegmentPlan.levelOne.map((plan) => plan.sectionTitle).whereType<String>(),
-      hasLength(7),
+      hasLength(6),
     );
 
     for (final (index, plan) in SegmentPlan.levelOne.indexed) {
@@ -67,6 +67,11 @@ void main() {
           SegmentPlan.floor - roof.bottom,
           greaterThanOrEqualTo(PlayerKinematics.crouchedHeight + 8),
           reason: 'túnel demasiado bajo en segmento $index',
+        );
+        expect(
+          SegmentPlan.floor - roof.bottom,
+          lessThan(PlayerKinematics.height),
+          reason: 'el túnel no obliga a agacharse en segmento $index',
         );
       }
       for (final platform in plan.movingPlatforms) {
@@ -166,17 +171,15 @@ void main() {
 
     expect(
       SegmentPlan.levelOne.where((plan) => plan.tunnelRoofs.isNotEmpty),
-      hasLength(4),
+      hasLength(1),
     );
     expect(
       SegmentPlan.levelOne.where((plan) => plan.movingPlatforms.isNotEmpty),
-      isNotEmpty,
+      hasLength(1),
     );
     expect(
-      SegmentPlan.levelOne.any(
-        (plan) => plan.puzzleKind == PuzzleKind.switchDoor,
-      ),
-      isTrue,
+      SegmentPlan.levelOne.where((plan) => plan.cannons.isNotEmpty),
+      hasLength(1),
     );
   });
 
@@ -185,14 +188,14 @@ void main() {
     () async {
       final game = CravGame(seed: 41);
       await game.onLoad();
-      game.debugStartAtLevelOneSegment(14);
+      game.debugStartAtLevelOneSegment(4);
 
-      final chunkStart = 1168 + 14 * SegmentPlan.width;
+      final chunkStart = game.debugPlayer.left - 24;
       game.right = true;
       for (var i = 0; i < 100; i++) {
         game.update(1 / 120);
       }
-      expect(game.debugPlayer.left, closeTo(chunkStart + 69 - 16, .1));
+      expect(game.debugPlayer.left, closeTo(chunkStart + 80, .1));
       expect(game.debugCrouched, isFalse);
 
       game.setCrouch(true);
@@ -220,57 +223,47 @@ void main() {
     },
   );
 
-  test(
-    'la puerta del Valle requiere activar el interruptor desde abajo',
-    () async {
-      final game = CravGame(seed: 42);
-      await game.onLoad();
-      game.debugStartAtLevelOneSegment(38);
-      final puzzle = game.debugPuzzles.single;
-      expect(puzzle.kind, PuzzleKind.switchDoor);
-      expect(puzzle.required, isTrue);
-      expect(puzzle.opened, isFalse);
-      expect(puzzle.solids, contains(puzzle.door));
+  test('las plataformas móviles transportan al pollo', () async {
+    final game = CravGame();
+    await game.onLoad();
+    game.debugStartAtLevelOneSegment(3);
+    final before = game.debugMovingPlatforms.first;
+    game.debugPlaceOnMovingPlatform(0);
+    final offset = game.debugPlayer.left - before.left;
+    for (var i = 0; i < 40; i++) {
+      game.update(1 / 120);
+    }
+    final after = game.debugMovingPlatforms.first;
+    expect(after.left, isNot(before.left));
+    expect(game.debugPlayer.left - after.left, closeTo(offset, .1));
+    expect(game.debugPlayer.bottom, closeTo(after.top, .1));
 
-      final targetX = puzzle.pads.single.center.dx;
-      game.right = true;
-      for (
-        var i = 0;
-        i < 240 && game.debugPlayer.center.dx < targetX - 2;
-        i++
-      ) {
-        game.update(1 / 120);
-      }
-      game.right = false;
-      game.left = true;
-      for (var i = 0; i < 20; i++) {
-        game.update(1 / 120);
-      }
-      game.left = false;
-      for (var i = 0; i < 20; i++) {
-        game.update(1 / 120);
-      }
-      game.jump();
-      for (var i = 0; i < 16; i++) {
-        game.update(1 / 120);
-      }
-      game.releaseJump();
+    game.debugPlaceOnMovingPlatform(1);
+    final verticalBefore = game.debugMovingPlatforms.elementAt(1);
+    for (var i = 0; i < 60; i++) {
+      game.update(1 / 120);
+    }
+    final verticalAfter = game.debugMovingPlatforms.elementAt(1);
+    expect(verticalAfter.top, isNot(verticalBefore.top));
+  });
 
-      expect(
-        puzzle.opened,
-        isTrue,
-        reason: 'player=${game.debugPlayer}, pad=${puzzle.pads.single}',
-      );
-      expect(puzzle.solids, isNot(contains(puzzle.door)));
-    },
-  );
+  test('los cañones del túnel disparan durante el capítulo', () async {
+    final game = CravGame();
+    await game.onLoad();
+    game.debugStartAtLevelOneSegment(5);
+    for (var i = 0; i < 200 && game.debugProjectiles.isEmpty; i++) {
+      game.update(1 / 120);
+    }
+    expect(game.debugCannonCount, greaterThan(0));
+    expect(game.debugProjectiles, isNotEmpty);
+  });
 
   test(
     'el Rey alterna ondas, plataformas vulnerables y ventanas de pisotón',
     () {
       final boss = ArenaBoss(AdventureWorld.valley, 1200, 1);
       final player = Rect.fromLTWH(1270, 141, 16, PlayerKinematics.height);
-      final collapsing = const Rect.fromLTWH(1337, 132, 49, 9);
+      const collapsing = Rect.fromLTWH(1337, 132, 49, 9);
 
       boss.update(.01, player);
       boss.update(1, player);
