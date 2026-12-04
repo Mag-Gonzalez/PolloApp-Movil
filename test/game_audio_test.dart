@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:crav_chicken_mobile/game/adventure.dart';
 import 'package:crav_chicken_mobile/game/crav_game.dart';
+import 'package:crav_chicken_mobile/game/game_audio.dart';
 import 'package:crav_chicken_mobile/game/game_audio_cues.dart';
 import 'package:crav_chicken_mobile/game/game_chapter.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +24,34 @@ void main() {
       final data = await rootBundle.load(asset);
       expect(data.lengthInBytes, greaterThan(500), reason: asset);
     }
+  });
+
+  test('restaura volúmenes independientes y silencio al reabrir', () async {
+    const channel = MethodChannel('crav_chicken/endless_record');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final written = Completer<void>();
+    String? stored;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'writeAudioSettings') {
+        stored = call.arguments as String;
+        written.complete();
+      }
+      return stored;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final audio = GameAudio();
+    expect(audio.settings.value, (music: .6, effects: .8, muted: false));
+    audio.changeSettings((music: .31, effects: .72, muted: true));
+    await written.future;
+    expect(jsonDecode(stored!), {'music': .31, 'effects': .72, 'muted': true});
+    audio.close();
+
+    final reopened = GameAudio();
+    await reopened.open();
+    expect(reopened.settings.value, (music: .31, effects: .72, muted: true));
+    reopened.close();
   });
 
   for (final chapter in [

@@ -93,3 +93,12 @@ Pendiente de aprobación del pulido final.
 - Pasaron 62 pruebas automatizadas. Cubrieron caminar contra cada jefe, avanzar agachado junto al cuerpo, recibir daño, rebotar y pisar durante la apertura. También se probó la embestida junto a la reja y se completaron los tres capítulos hasta sus banderas.
 
 Pendiente de aprobación de la corrección.
+
+## Pulido final · Música y efectos
+
+- Se integraron 30 MP3 locales CC0 (**6.074.052 bytes, 5,79 MiB**). Las pistas chiptune de menú, historia, capítulos y jefes usan los bucles de origen. La derrota de un jefe activa una fanfarria antes de recuperar la música del capítulo. Victoria y Game Over tienen temas de una sola reproducción.
+- El menú y la pausa incluyen **AUDIO**, con volumen inicial de música al 60 %, efectos al 80 % y silencio general. Los ajustes se guardan en el dispositivo. El gestor precarga los efectos, limita la mezcla y detiene el audio al salir o pasar a segundo plano. En web, los archivos de audio precargados siguen disponibles durante la sesión sin conexión.
+- Pasaron 67 pruebas de Flutter. Comprobaron el paquete, las preferencias y las señales de audio de los tres capítulos y sus jefes. Brave reprodujo audio real y comprobó la pausa, el reinicio, el silencio persistente y el cambio de escena con las peticiones de audio bloqueadas. Compilaron Kotlin y el plugin de Android en modo de desarrollo. Queda pendiente escuchar la mezcla en un Android físico.
+- Autoría y licencias en [AUDIO_CREDITS.md](AUDIO_CREDITS.md). La versión web queda disponible en `http://127.0.0.1:8082/`.
+
+Pendiente de aprobación antes de generar el APK definitivo.

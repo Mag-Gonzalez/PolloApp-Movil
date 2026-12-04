@@ -306,8 +306,9 @@ class _EffectVoice {
         if (generation != _generation) return;
         try {
           final source = await load();
-          if (generation == _generation)
+          if (generation == _generation) {
             await player.play(source, volume: volume);
+          }
         } catch (_) {
           if (generation == _generation) busy = false;
           rethrow;
