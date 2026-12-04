@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,9 @@ import 'package:material_ui/material_ui.dart';
 import 'campaign_progress.dart';
 import 'campaign_ui.dart';
 import 'game_chapter.dart';
+import 'game_audio.dart';
+import 'game_audio_cues.dart';
+import 'game_audio_settings.dart';
 import 'game_screen.dart';
 
 enum _Page {
@@ -20,11 +24,14 @@ enum _Page {
   chapters,
   development,
   controls,
+  audio,
   archive,
 }
 
 class CampaignScreen extends StatefulWidget {
-  const CampaignScreen({super.key});
+  const CampaignScreen({super.key, this.audio});
+
+  final GameAudio? audio;
 
   @override
   State<CampaignScreen> createState() => _CampaignScreenState();
@@ -33,6 +40,8 @@ class CampaignScreen extends StatefulWidget {
 class _CampaignScreenState extends State<CampaignScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ambience;
+  final _locksOrientation =
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final _focus = FocusNode();
   final _save = const CampaignProgress();
   _Page _page = _Page.menu;
@@ -68,6 +77,14 @@ class _CampaignScreenState extends State<CampaignScreen>
   @override
   void initState() {
     super.initState();
+    if (_locksOrientation) {
+      unawaited(
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+        ]),
+      );
+    }
     _ambience = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 12),
@@ -108,6 +125,11 @@ class _CampaignScreenState extends State<CampaignScreen>
 
   @override
   void dispose() {
+    if (_locksOrientation) {
+      // The storefront uses the platform's default orientation policy.
+      unawaited(SystemChrome.setPreferredOrientations([]));
+    }
+    widget.audio?.close();
     _focus.dispose();
     _ambience.dispose();
     super.dispose();
@@ -116,6 +138,16 @@ class _CampaignScreenState extends State<CampaignScreen>
   void _change(_Page next) {
     setState(() => _page = next);
     _syncAmbience();
+    widget.audio?.suspend(false);
+    widget.audio?.scene(switch (next) {
+      _Page.story ||
+      _Page.chapter ||
+      _Page.chapterTwoStory ||
+      _Page.chapterThreeStory ||
+      _Page.ending => GameTrack.story,
+      _Page.victory => GameTrack.victory,
+      _ => GameTrack.menu,
+    });
     _focus.requestFocus();
   }
 
@@ -196,6 +228,7 @@ class _CampaignScreenState extends State<CampaignScreen>
         builder: (_) => GameScreen(
           chapter: chapter,
           practice: practice,
+          audio: widget.audio,
           onFinalRun: (stats) => _finalRun = stats,
         ),
       ),
@@ -223,6 +256,7 @@ class _CampaignScreenState extends State<CampaignScreen>
   KeyEventResult _key(FocusNode node, KeyEvent e) {
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
     final key = e.logicalKey;
+    widget.audio?.retryPlayback();
     if (key == LogicalKeyboardKey.escape && _page != _Page.menu) {
       _change(_Page.menu);
       return KeyEventResult.handled;
@@ -230,6 +264,7 @@ class _CampaignScreenState extends State<CampaignScreen>
     if (_page == _Page.menu &&
         (key == LogicalKeyboardKey.arrowUp ||
             key == LogicalKeyboardKey.arrowDown)) {
+      widget.audio?.effect(GameSound.menuMove, interface: true);
       final direction = key == LogicalKeyboardKey.arrowUp ? -1 : 1;
       setState(() {
         do {
@@ -242,6 +277,8 @@ class _CampaignScreenState extends State<CampaignScreen>
         key != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
+    if (_page == _Page.audio) return KeyEventResult.ignored;
+    widget.audio?.effect(GameSound.menuConfirm, interface: true);
     switch (_page) {
       case _Page.menu:
         _menuActions[_selection]?.call();
@@ -256,6 +293,7 @@ class _CampaignScreenState extends State<CampaignScreen>
       case _Page.ending:
         _nextEnding();
       case _Page.victory:
+      case _Page.audio:
       case _Page.chapters:
       case _Page.development:
         return KeyEventResult.ignored;
@@ -271,6 +309,7 @@ class _CampaignScreenState extends State<CampaignScreen>
     _hasFragment ? _continue : null,
     () => _change(_Page.chapters),
     () => _change(_Page.controls),
+    if (widget.audio != null) () => _change(_Page.audio),
     () => Navigator.of(context).maybePop(),
     if (kDebugMode) () => _change(_Page.development),
   ];
@@ -280,83 +319,102 @@ class _CampaignScreenState extends State<CampaignScreen>
     final duration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 160);
-    return Scaffold(
-      backgroundColor: campaignInk,
-      body: Focus(
-        focusNode: _focus,
-        autofocus: true,
-        onKeyEvent: _key,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            AnimatedBuilder(
-              animation: _ambience,
-              builder: (context, _) => Image.asset(
-                'assets/game/campaign/menu.png',
-                alignment: Alignment(
-                  math.sin(_ambience.value * 2 * math.pi) * .17,
-                  0,
-                ),
-                fit: BoxFit.cover,
-                filterQuality: FilterQuality.none,
-                excludeFromSemantics: true,
-                gaplessPlayback: true,
-              ),
-            ),
-            ColoredBox(
-              color: _page == _Page.menu
-                  ? const Color(0x6b241822)
-                  : const Color(0xbb241822),
-            ),
-            SafeArea(
-              child: LayoutBuilder(
-                builder: (context, constraints) => SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minHeight: math.max(0, constraints.maxHeight - 40),
+    return GameAudioScope(
+      audio: widget.audio,
+      child: PopScope<void>(
+        onPopInvokedWithResult: (didPop, _) {
+          if (didPop) widget.audio?.endScene();
+        },
+        child: Scaffold(
+          backgroundColor: campaignInk,
+          body: Focus(
+            focusNode: _focus,
+            autofocus: true,
+            onKeyEvent: _key,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedBuilder(
+                  animation: _ambience,
+                  builder: (context, _) => Image.asset(
+                    'assets/game/campaign/menu.png',
+                    alignment: Alignment(
+                      math.sin(_ambience.value * 2 * math.pi) * .17,
+                      0,
                     ),
-                    child: Center(
+                    fit: BoxFit.cover,
+                    filterQuality: FilterQuality.none,
+                    excludeFromSemantics: true,
+                    gaplessPlayback: true,
+                  ),
+                ),
+                ColoredBox(
+                  color: _page == _Page.menu
+                      ? const Color(0x6b241822)
+                      : const Color(0xbb241822),
+                ),
+                SafeArea(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => SingleChildScrollView(
+                      padding: const EdgeInsets.all(20),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: AnimatedSwitcher(
-                          duration: duration,
-                          child: KeyedSubtree(
-                            key: ValueKey((_page, _storyIndex)),
-                            child: switch (_page) {
-                              _Page.menu => _menu(),
-                              _Page.story => _storyCard(),
-                              _Page.chapter => _chapter(),
-                              _Page.controls => _panel(
-                                'CONTROLES',
-                                const CampaignControls(),
-                                [
-                                  CampaignButton(
-                                    'VOLVER',
-                                    () => _change(_Page.menu),
+                        constraints: BoxConstraints(
+                          minHeight: math.max(0, constraints.maxHeight - 40),
+                        ),
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 560),
+                            child: AnimatedSwitcher(
+                              duration: duration,
+                              child: KeyedSubtree(
+                                key: ValueKey((_page, _storyIndex)),
+                                child: switch (_page) {
+                                  _Page.menu => _menu(),
+                                  _Page.story => _storyCard(),
+                                  _Page.chapter => _chapter(),
+                                  _Page.controls => _panel(
+                                    'CONTROLES',
+                                    const CampaignControls(),
+                                    [
+                                      CampaignButton(
+                                        'VOLVER',
+                                        () => _change(_Page.menu),
+                                      ),
+                                    ],
                                   ),
-                                ],
+                                  _Page.audio => _panel(
+                                    'AUDIO',
+                                    GameAudioSettings(widget.audio!),
+                                    [
+                                      CampaignButton(
+                                        'VOLVER',
+                                        () => _change(_Page.menu),
+                                      ),
+                                    ],
+                                  ),
+                                  _Page.chapterTwoStory =>
+                                    _chapterTwoStoryCard(),
+                                  _Page.chapterThreeStory =>
+                                    _chapterThreeStoryCard(),
+                                  _Page.ending => _endingCard(),
+                                  _Page.victory => _victory(),
+                                  _Page.chapters => _chapterSelector(),
+                                  _Page.development => _chapterSelector(
+                                    practice: true,
+                                  ),
+                                  _Page.archive => _archive(),
+                                },
                               ),
-                              _Page.chapterTwoStory => _chapterTwoStoryCard(),
-                              _Page.chapterThreeStory =>
-                                _chapterThreeStoryCard(),
-                              _Page.ending => _endingCard(),
-                              _Page.victory => _victory(),
-                              _Page.chapters => _chapterSelector(),
-                              _Page.development => _chapterSelector(
-                                practice: true,
-                              ),
-                              _Page.archive => _archive(),
-                            },
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -394,6 +452,7 @@ class _CampaignScreenState extends State<CampaignScreen>
               'CONTINUAR',
               'SELECCIONAR NIVEL',
               'CONTROLES',
+              if (widget.audio != null) 'AUDIO',
               'SALIR',
               if (kDebugMode) 'DESARROLLO',
             ].indexed)
@@ -404,7 +463,8 @@ class _CampaignScreenState extends State<CampaignScreen>
                   _menuActions[i],
                   selected: i == _selection,
                   onHover: (hover) {
-                    if (hover && _menuActions[i] != null) {
+                    if (hover && _selection != i && _menuActions[i] != null) {
+                      widget.audio?.effect(GameSound.menuMove, interface: true);
                       setState(() => _selection = i);
                     }
                   },

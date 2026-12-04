@@ -65,3 +65,10 @@ void writeFragment() => _write(_valleyKey);
 bool readForestFragment() => _read(_forestKey);
 
 void writeForestFragment() => _write(_forestKey);
+
+const _audioSettingsKey = 'pollo-en-fuga.audio.v1';
+
+String? readAudioSettings() => _storage.getItem(_audioSettingsKey.toJS)?.toDart;
+
+void writeAudioSettings(String settings) =>
+    _storage.setItem(_audioSettingsKey.toJS, settings.toJS);

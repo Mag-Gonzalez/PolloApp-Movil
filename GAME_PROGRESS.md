@@ -76,3 +76,20 @@ Pendiente de aprobación del modo infinito.
 - Se completaron los hornos, la máquina del banquete, el corredor de los prisioneros y la arena del Chef del Caos. El combate tiene tres fases, avisos de ataque y ventanas de pisotón. La derrota del Chef abre la salida y las jaulas. La bandera activa las dos tarjetas del desenlace y la victoria definitiva.
 - El Jardín desbloquea la Cocina. El selector permite repetir los tres capítulos. La victoria suma la puntuación y el tiempo de la primera finalización registrada por capítulo. Las partidas anteriores conservan sus fragmentos y completan las estadísticas al rejugar los capítulos que carecen de registro.
 - El recorrido automatizado de la Cocina llegó a la bandera en **101 s**. Se verificaron la transición desde el Jardín, el selector tras la victoria y la recuperación del progreso. Pasaron **54 pruebas**. El análisis estático no reportó observaciones y compiló el código Kotlin de Android. Queda pendiente la partida manual en un dispositivo físico.
+
+## Pulido final · Controles, orientación e interfaz
+
+- Controles táctiles 8 bits semitransparentes integrados en el área de juego. Izquierda y derecha quedan abajo a la izquierda, agacharse y saltar abajo a la derecha, y pausa arriba a la derecha. El HUD ocupa su propia franja y la pantalla de juego respeta las áreas seguras.
+- Cada dedo mantiene su propia pulsación para avanzar mientras se salta o se camina agachado. Las pulsaciones se limpian al soltar, cancelar, perder el foco, pausar o girar a vertical. Los controles se ocultan durante la pausa, el menú, las tarjetas narrativas y las pantallas de resultado. En PC siguen disponibles las teclas existentes.
+- En Android se solicitan ambas posiciones horizontales al abrir el videojuego y se recupera la política de orientación de la tienda al salir. En un navegador móvil, la vista vertical muestra un aviso y detiene la simulación hasta volver a horizontal.
+- Pasaron 58 pruebas de Flutter. La suite cubre multitouch con el motor del juego, cancelación, áreas seguras, pausa, giro, resultados, teclado de PC y las solicitudes de orientación de Android. El análisis estático terminó sin observaciones. En Brave con emulación móvil se verificaron los toques simultáneos, la pausa, el aviso al girar y la disposición a 568 × 240 px. Queda pendiente la prueba en un dispositivo Android físico.
+
+Pendiente de aprobación del pulido final.
+
+## Pulido final · Colisión corporal de los jefes
+
+- Se ajustaron las hitboxes del Rey Hamburguesa, el Guardián Vegetal y el Chef del Caos a sus cuerpos. La hitbox acompaña la embestida del Chef y los cambios de fase. El contacto lateral o inferior activa el retroceso y la invulnerabilidad existentes, y la separación sigue funcionando durante ese intervalo. El golpe corporal conserva el progreso del combate.
+- Un aterrizaje desde arriba rebota y solo daña al jefe durante su ventana vulnerable. Tras la derrota, se puede cruzar el cuerpo. La separación busca espacio libre junto a las rejas y plataformas.
+- Pasaron 62 pruebas automatizadas. Cubrieron caminar contra cada jefe, avanzar agachado junto al cuerpo, recibir daño, rebotar y pisar durante la apertura. También se probó la embestida junto a la reja y se completaron los tres capítulos hasta sus banderas.
+
+Pendiente de aprobación de la corrección.

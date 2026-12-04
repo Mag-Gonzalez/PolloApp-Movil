@@ -22,6 +22,11 @@ import UIKit
       switch call.method {
       case "read":
         result(previous)
+      case "readAudioSettings":
+        result(UserDefaults.standard.string(forKey: "campaign.audioSettings"))
+      case "writeAudioSettings":
+        UserDefaults.standard.set(call.arguments as? String, forKey: "campaign.audioSettings")
+        result(nil)
       case "readValleyFragment":
         result(UserDefaults.standard.bool(forKey: "campaign.valleyFragment"))
       case "saveValleyFragment":

@@ -13,6 +13,7 @@ import 'character_animation.dart';
 import 'distance_record.dart';
 import 'endless_course.dart';
 import 'game_chapter.dart';
+import 'game_audio_cues.dart';
 import 'pixel_art.dart';
 import 'world_art.dart';
 
@@ -41,12 +42,25 @@ class CravGame extends FlameGame {
     int? seed,
     GameChapter chapter = GameChapter.valley,
     this.saveProgress = true,
+    this.onSound,
+    this.onTrack,
   }) : chapter = chapter,
        _openingPlatforms = _platformsFor(chapter),
        _openingBlocks = _blocksFor(chapter),
        _bricks = _bricksFor(chapter),
        _openingEnemies = _enemiesFor(chapter),
        _decor = _decorFor(chapter);
+
+  final ValueChanged<GameSound>? onSound;
+  final ValueChanged<GameTrack>? onTrack;
+  double _stepDistance = 0;
+  bool _rescueSoundPlayed = false;
+
+  void _projectileSound(Offset origin) {
+    if ((origin.dx - _player.center.dx).abs() < 180) {
+      onSound?.call(GameSound.projectile);
+    }
+  }
 
   static const sceneWidth = 384.0;
   static const sceneHeight = 216.0;
@@ -117,6 +131,7 @@ class CravGame extends FlameGame {
   bool left = false;
   bool right = false;
   bool crouch = false;
+  bool orientationBlocked = false;
   bool reducedMotion = false;
   bool _jumpHeld = false;
   double _jumpBuffer = 0;
@@ -230,6 +245,7 @@ class CravGame extends FlameGame {
   bool _springLatched = false;
   double _immunity = 0;
   double _hurtTimer = 0;
+  bool _respawnAfterHurt = true;
   double _landTime = 0;
   bool _grounded = true;
   bool _isCrouched = false;
@@ -364,6 +380,9 @@ class CravGame extends FlameGame {
     _grounded = _facingRight = true;
     _chicken.reset(CharacterClip.idle);
     chapterComplete = fragmentRecovered = false;
+    _rescueSoundPlayed = false;
+    _stepDistance = 0;
+    onTrack?.call(GameTrack.level(chapter.fragmentNumber));
     showResult.value = false;
     clearInput();
     for (final block in _openingBlocks) {
@@ -379,7 +398,7 @@ class CravGame extends FlameGame {
 
   @override
   void update(double dt) {
-    if (playerPaused.value) return;
+    if (playerPaused.value || orientationBlocked) return;
     super.update(dt);
     if (chapterComplete) {
       _chicken.update(CharacterClip.celebrate, dt);
@@ -579,6 +598,14 @@ class CravGame extends FlameGame {
   }
 
   @visibleForTesting
+  void debugPlacePlayer(Offset feet, {bool grounded = true}) {
+    _x = feet.dx - _playerWidth / 2;
+    _y = feet.dy - _playerHeight;
+    _vx = _vy = 0;
+    _grounded = grounded;
+  }
+
+  @visibleForTesting
   Iterable<double> debugPitEdges({bool openOnly = false}) => _chunks
       .where(
         (chunk) =>
@@ -622,6 +649,7 @@ class CravGame extends FlameGame {
     final heightDifference =
         _standingPlayerHeight - PlayerKinematics.crouchedHeight;
     if (wantsCrouch && !_isCrouched) {
+      onSound?.call(GameSound.crouch);
       _isCrouched = true;
       _y += heightDifference;
     } else if (!wantsCrouch && _isCrouched) {
@@ -645,13 +673,14 @@ class CravGame extends FlameGame {
     final wasGrounded = _grounded;
     final wasHurt = _hurtTimer > 0;
     _hurtTimer = math.max(0, _hurtTimer - dt);
-    if (wasHurt && _hurtTimer == 0) {
+    if (wasHurt && _hurtTimer == 0 && _respawnAfterHurt) {
       _respawn();
       return;
     }
     _advanceMovingPlatforms(_worldTime);
     _updateCrouch();
-    final previousBottom = _player.bottom;
+    final previousPlayer = _player;
+    final previousBottom = previousPlayer.bottom;
 
     final movingLeft =
         left ||
@@ -682,6 +711,7 @@ class CravGame extends FlameGame {
     }
     _coyote = _grounded ? .10 : math.max(0, _coyote - dt);
     if (!wasHurt && _jumpBuffer > 0 && _coyote > 0) {
+      onSound?.call(GameSound.jump);
       _vy = _activePower == PowerUp.mustard
           ? -390
           : -PlayerKinematics.jumpSpeed;
@@ -721,7 +751,7 @@ class CravGame extends FlameGame {
     }
     for (final chunk in _chunks) {
       chunk.updateLoose(_player, _grounded, dt);
-      _updateAdventure(chunk, dt, previousBottom, descending && !wasHurt);
+      _updateAdventure(chunk, dt, previousPlayer, descending && !wasHurt);
     }
     for (final chunk in _chunks) {
       if (chunk.hazardsAt(_worldTime).any(_player.overlaps) &&
@@ -737,7 +767,7 @@ class CravGame extends FlameGame {
           cannon.projectiles.clear();
         }
       } else {
-        chunk.updateCannons(dt);
+        chunk.updateCannons(dt, onSound == null ? null : _projectileSound);
       }
       for (final cannon in chunk.cannons) {
         _resolveProjectiles(cannon.projectiles);
@@ -791,7 +821,11 @@ class CravGame extends FlameGame {
 
     for (final enemy in _enemies) {
       final previousTop = enemy.hitbox.top;
-      enemy.update(dt, target: _player);
+      enemy.update(
+        dt,
+        target: _player,
+        onShot: onSound == null ? null : _projectileSound,
+      );
       _resolveProjectiles(enemy.projectiles);
       if (enemy.defeated || !_player.overlaps(enemy.hitbox)) continue;
       if (descending &&
@@ -799,6 +833,7 @@ class CravGame extends FlameGame {
           _player.bottom >= enemy.hitbox.top &&
           !wasHurt) {
         enemy.defeat();
+        onSound?.call(GameSound.enemyDefeat);
         _award(200);
         _y = enemy.hitbox.top - _playerHeight;
         _vy = -238;
@@ -809,11 +844,20 @@ class CravGame extends FlameGame {
       }
     }
 
+    if (chapter.isKitchen &&
+        fragmentRecovered &&
+        !_rescueSoundPlayed &&
+        _x >= _openingWidth + _exitIndex * SegmentPlan.width) {
+      _rescueSoundPlayed = true;
+      onSound?.call(GameSound.rescue);
+    }
+
     if (fragmentRecovered &&
         hud.value.lives > 0 &&
         _grounded &&
         _x >= finishX) {
       chapterComplete = true;
+      onSound?.call(GameSound.complete);
       clearInput();
       _vx = _vy = 0;
       _facingRight = true;
@@ -827,6 +871,18 @@ class CravGame extends FlameGame {
       return;
     }
 
+    if (onSound != null && _grounded && !wasHurt) {
+      if (!wasGrounded) {
+        _stepDistance = 0;
+        onSound?.call(GameSound.land);
+      } else {
+        _stepDistance += (_x - previousX).abs();
+        if (_stepDistance >= 18) {
+          _stepDistance -= 18;
+          onSound?.call(GameSound.step);
+        }
+      }
+    }
     _landTime = !wasGrounded && _grounded
         ? CharacterClip.land.duration
         : math.max(0, _landTime - dt);
@@ -858,11 +914,13 @@ class CravGame extends FlameGame {
   void _updateAdventure(
     _CourseChunk chunk,
     double dt,
-    double previousBottom,
+    Rect previousPlayer,
     bool descending,
   ) {
     final puzzle = chunk.puzzle;
+    final wasOpen = puzzle?.opened ?? false;
     final prize = puzzle?.update(_player, dt);
+    if (!wasOpen && puzzle?.opened == true) onSound?.call(GameSound.door);
     switch (prize) {
       case PuzzlePrize.life:
         _award(275, life: true);
@@ -882,24 +940,96 @@ class CravGame extends FlameGame {
     }
     final boss = chunk.boss;
     if (boss == null) return;
+    final previousBody = boss.body;
+    final wasActive = boss.active;
+    final hazardsBefore = onSound == null ? 0 : boss.hazards.length;
     boss.update(dt, _player);
+    if (boss.active && !wasActive) {
+      onTrack?.call(GameTrack.boss(chapter.fragmentNumber));
+    }
+    if (onSound != null && boss.hazards.length > hazardsBefore) {
+      onSound?.call(GameSound.projectile);
+    }
+    final body = boss.body;
     if (boss.active && boss.checkpoint > _checkpoint) {
       _checkpoint = boss.checkpoint;
     }
-    if (boss.stomp(_player, previousBottom, descending)) {
-      _y = boss.body.top - _playerHeight;
-      _vy = -238;
-      _grounded = _variableJump = false;
-      _coyote = 0;
+    if (boss.stomp(_player, previousPlayer.bottom, descending)) {
+      _bounceFromBoss(math.min(body.top, boss.body.top));
       if (boss.cleared) {
         fragmentRecovered = true;
-        _award(500, sauce: true, life: true);
+        onSound?.call(GameSound.bossDefeat);
+        onSound?.call(GameSound.fragment);
+        onSound?.call(GameSound.door);
+        _award(500, sauce: true, life: true, pickupSound: false);
         _checkpoint = chunk.end - 15;
+      } else {
+        onSound?.call(GameSound.bossHit);
       }
-    } else if (_immunity == 0 &&
-        _activePower != PowerUp.legendary &&
-        boss.damages(_player)) {
-      _takeDamage(boss.body.center.dx);
+    } else {
+      if (boss.active &&
+          boss.landsOnBody(_player, previousPlayer.bottom, descending)) {
+        _bounceFromBoss(body.top);
+        _vx = _player.center.dx < body.center.dx ? -110 : 110;
+      } else if (boss.active && body.overlaps(_player)) {
+        _separateFromBoss(body, previousBody, previousPlayer);
+        if (_immunity == 0 && _activePower != PowerUp.legendary) {
+          _takeDamage(body.center.dx, respawn: false);
+        }
+      }
+      if (_immunity == 0 &&
+          _activePower != PowerUp.legendary &&
+          boss.hazards.any(_player.overlaps)) {
+        _takeDamage(body.center.dx);
+      }
+    }
+  }
+
+  void _bounceFromBoss(double top) {
+    _y = top - _playerHeight;
+    _vy = -238;
+    _grounded = _variableJump = false;
+    _coyote = 0;
+  }
+
+  void _separateFromBoss(Rect body, Rect previousBody, Rect previousPlayer) {
+    final player = _player;
+    final left = Offset(body.left - player.right, 0);
+    final right = Offset(body.right - player.left, 0);
+    final up = Offset(0, body.top - player.bottom);
+    final down = Offset(0, body.bottom - player.top);
+    final fromLeft = previousPlayer.center.dx < previousBody.center.dx;
+    final exits = [
+      if (previousPlayer.bottom <= previousBody.top) up,
+      if (previousPlayer.top >= previousBody.bottom) down,
+      fromLeft ? left : right,
+      fromLeft ? right : left,
+      up,
+      down,
+    ];
+    final solids = _solids.toList();
+    bool fits(Offset offset) {
+      final target = player.shift(offset);
+      return target.left >= _leftLimit &&
+          target.right <= _chapterEnd &&
+          !solids.any(target.overlaps);
+    }
+
+    // Prefer a clear path, even when a moving boss closes the incoming side.
+    final offset = exits
+        .where(fits)
+        .firstWhere(
+          (offset) => !solids.any(
+            player.expandToInclude(player.shift(offset)).overlaps,
+          ),
+          orElse: () => exits.where(fits).firstOrNull ?? Offset.zero,
+        );
+    _x += offset.dx;
+    _y += offset.dy;
+    if (offset.dx != 0) _vx = 0;
+    if (offset.dy != 0) {
+      _vy = 0;
+      _grounded = false;
     }
   }
 
@@ -926,7 +1056,14 @@ class CravGame extends FlameGame {
     if (dx == 0) return;
     final before = _player;
     for (final chunk in _chunks) {
-      chunk.puzzle?.push(before, dx);
+      final puzzle = chunk.puzzle;
+      if (puzzle == null) continue;
+      final wasOpen = puzzle.opened;
+      puzzle.push(before, dx);
+      if (!wasOpen && puzzle.opened) {
+        onSound?.call(GameSound.switchOn);
+        onSound?.call(GameSound.door);
+      }
     }
     var target = (_x + dx).clamp(_leftLimit, _chapterEnd - _playerWidth);
     for (final solid in _solids) {
@@ -973,10 +1110,24 @@ class CravGame extends FlameGame {
     _grounded = dy >= 0;
     if (!_grounded) {
       for (final chunk in _chunks) {
-        chunk.puzzle?.bump(contact, _player);
+        final puzzle = chunk.puzzle;
+        if (puzzle == null) continue;
+        final wasOpen = puzzle.opened;
+        final step = puzzle.sequenceStep;
+        final timer = puzzle.timer;
+        puzzle.bump(contact, _player);
+        if ((!wasOpen && puzzle.opened) ||
+            step != puzzle.sequenceStep ||
+            puzzle.timer > timer) {
+          onSound?.call(GameSound.switchOn);
+        }
+        if (!wasOpen && puzzle.opened) onSound?.call(GameSound.door);
       }
       for (final block in _blocks) {
-        if (block.rect == contact) block.used = true;
+        if (block.rect == contact && !block.used) {
+          block.used = true;
+          onSound?.call(GameSound.block);
+        }
       }
     }
   }
@@ -999,7 +1150,15 @@ class CravGame extends FlameGame {
     }
   }
 
-  void _award(int points, {bool sauce = false, bool life = false}) {
+  void _award(
+    int points, {
+    bool sauce = false,
+    bool life = false,
+    bool pickupSound = true,
+  }) {
+    if (pickupSound && (sauce || life)) {
+      onSound?.call(life ? GameSound.heart : GameSound.sauce);
+    }
     final state = hud.value;
     hud.value = (
       score: state.score + points,
@@ -1008,11 +1167,14 @@ class CravGame extends FlameGame {
     );
   }
 
-  void _takeDamage(double enemyX) {
+  void _takeDamage(double enemyX, {bool respawn = true}) {
     final state = hud.value;
     final lives = state.lives - 1;
+    onSound?.call(GameSound.damage);
+    if (lives == 0) onTrack?.call(GameTrack.gameOver);
     _immunity = 1.65;
     _hurtTimer = .32;
+    _respawnAfterHurt = respawn;
     _jumpBuffer = _coyote = 0;
     _variableJump = false;
     _vx = _player.center.dx < enemyX ? -110 : 110;
@@ -1022,6 +1184,8 @@ class CravGame extends FlameGame {
   }
 
   void _respawn() {
+    onTrack?.call(GameTrack.level(chapter.fragmentNumber));
+    _stepDistance = 0;
     for (final chunk in _chunks) {
       chunk.puzzle?.resetAttempt();
       chunk.boss?.resetAttempt();
@@ -1547,7 +1711,7 @@ class _Enemy {
   CharacterClip get _idle =>
       pickle ? CharacterClip.pickleIdle : CharacterClip.pepperIdle;
 
-  void update(double dt, {Rect? target}) {
+  void update(double dt, {Rect? target, ValueChanged<Offset>? onShot}) {
     if (defeated) {
       lift = math.max(0, lift - 150 * dt);
       animation.update(animation.clip, dt);
@@ -1594,6 +1758,7 @@ class _Enemy {
           final delta = player.center - rect.center;
           final distance = delta.distance;
           if (distance > 0) {
+            onShot?.call(rect.center);
             projectiles.add(
               _CourseProjectile(
                 rect.center,
@@ -1728,10 +1893,11 @@ class _CourseCannon {
   Rect get rect => Rect.fromLTWH(offsetX + plan.x, plan.laneY - 9, 22, 18);
   bool get warning => timer <= .55;
 
-  void update(double dt) {
+  void update(double dt, ValueChanged<Offset>? onShot) {
     timer -= dt;
     if (timer <= 0) {
       final muzzle = Offset(rect.center.dx + plan.direction * 12, plan.laneY);
+      onShot?.call(muzzle);
       projectiles.add(
         _CourseProjectile(
           muzzle,
@@ -1876,9 +2042,9 @@ class _CourseChunk {
     if (ledge != null && looseVisible) yield ledge;
   }
 
-  void updateCannons(double dt) {
+  void updateCannons(double dt, ValueChanged<Offset>? onShot) {
     for (final cannon in cannons) {
-      cannon.update(dt);
+      cannon.update(dt, onShot);
     }
   }
 

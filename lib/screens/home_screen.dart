@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../data/crav_data.dart';
 import '../game/campaign_screen.dart';
+import '../game/game_audio.dart';
+import '../game/game_audio_cues.dart';
 import '../sections/cta_section.dart';
 import '../sections/hero_section.dart';
 import '../sections/ingredients_section.dart';
@@ -177,11 +181,15 @@ class _HomeScreenState extends State<HomeScreen> {
                     key: _heroKey,
                     walkFacingRight: _walkFacingRight,
                     videoActive: _heroActive,
-                    onPlay: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const CampaignScreen(),
-                      ),
-                    ),
+                    onPlay: () {
+                      final audio = GameAudio()..scene(GameTrack.menu);
+                      unawaited(audio.open());
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CampaignScreen(audio: audio),
+                        ),
+                      );
+                    },
                   ),
                   MenuSection(key: _menuKey, onOrder: _openOrder),
                   IngredientsSection(key: _spicesKey),

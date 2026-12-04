@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'retro_game_hud.dart';
+import 'game_audio.dart';
+import 'game_audio_cues.dart';
 
 const campaignInk = Color(0xff221722);
 const campaignPanel = Color(0xff352333);
@@ -32,8 +34,15 @@ class CampaignButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final audio = GameAudioScope.of(context);
     return TextButton(
-      onPressed: onPressed,
+      onPressed: onPressed == null
+          ? null
+          : () {
+              audio?.retryPlayback();
+              audio?.effect(GameSound.menuConfirm, interface: true);
+              onPressed!();
+            },
       onHover: onHover,
       style: ButtonStyle(
         minimumSize: WidgetStatePropertyAll(Size(0, compact ? 23 : 37)),

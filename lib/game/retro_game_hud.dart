@@ -11,9 +11,10 @@ const _rim = Color(0xffad6c40);
 const _well = Color(0xff25150f);
 
 class RetroGameHud extends StatelessWidget {
-  const RetroGameHud({super.key, required this.game});
+  const RetroGameHud({super.key, required this.game, this.showPause = true});
 
   final CravGame game;
+  final bool showPause;
 
   @override
   Widget build(BuildContext context) {
@@ -109,13 +110,14 @@ class RetroGameHud extends StatelessWidget {
                       ),
                     ),
                   ),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: game.playerPaused,
-                    builder: (context, paused, _) => _PauseButton(
-                      paused: paused,
-                      onPressed: state.lives == 0 ? null : game.togglePause,
+                  if (showPause)
+                    ValueListenableBuilder<bool>(
+                      valueListenable: game.playerPaused,
+                      builder: (context, paused, _) => _PauseButton(
+                        paused: paused,
+                        onPressed: state.lives == 0 ? null : game.togglePause,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),

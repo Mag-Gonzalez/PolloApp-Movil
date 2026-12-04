@@ -227,7 +227,30 @@ class ArenaBoss {
     return center + _seedDirection * reach * (1 - (2 * travel - 1).abs());
   }
 
-  Rect get body => Rect.fromLTWH(bodyX - 18, 148, 36, 35);
+  Rect get body {
+    final x = bodyX.roundToDouble();
+    if (isChef) {
+      // The hat and outstretched hands extend beyond the head and torso.
+      final top = phase == BossPhase.warning ? 144.0 : 146.0;
+      return Rect.fromLTRB(x - 18, top, x + 19, 183);
+    }
+    if (isValleyLevelOne || isForest) {
+      // The atlas places the crown and leaves above the main silhouette.
+      final lift = switch (phase) {
+        BossPhase.warning || BossPhase.hurt => 4.0,
+        BossPhase.exposed => 6.0,
+        _ => 2.0,
+      };
+      return Rect.fromLTRB(
+        x - (isForest ? 18 : 20),
+        139 + (isForest ? 10 : 8) + lift,
+        x + 20,
+        183,
+      );
+    }
+    return Rect.fromLTWH(x - 18, 148, 36, 35);
+  }
+
   Rect get entry => Rect.fromLTWH(start + 8, -200, 10, 383);
   Rect get exit => Rect.fromLTWH(start + 350, -200, 12, 383);
   bool get cleared => phase == BossPhase.defeated;
@@ -511,22 +534,18 @@ class ArenaBoss {
     }
   }
 
+  bool landsOnBody(Rect player, double previousBottom, bool descending) =>
+      descending && previousBottom <= body.top + 2 && player.overlaps(body);
+
   bool stomp(Rect player, double previousBottom, bool descending) {
     if (phase != BossPhase.exposed ||
-        !descending ||
-        previousBottom > body.top + 2 ||
-        !player.overlaps(body)) {
+        !landsOnBody(player, previousBottom, descending)) {
       return false;
     }
     health--;
     _enter(health == 0 ? BossPhase.defeated : BossPhase.hurt);
     return true;
   }
-
-  bool damages(Rect player) => isValleyLevelOne
-      ? hazards.any(player.overlaps)
-      : (phase == BossPhase.warning || phase == BossPhase.attack) &&
-            (player.overlaps(body) || hazards.any(player.overlaps));
 
   void resetAttempt() {
     if (cleared) return;

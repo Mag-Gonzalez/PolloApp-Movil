@@ -9,6 +9,7 @@ class AdventureControls {
   double _stuck = 0;
   ArenaBoss? _lastBoss;
   bool _jumpingAtBoss = false;
+  double? _kingLanding;
 
   void step(CravGame game, {bool avoidPits = true, bool avoidAttacks = true}) {
     final player = game.debugPlayer;
@@ -238,17 +239,7 @@ class AdventureControls {
       return;
     }
     if (boss.isValleyLevelOne) {
-      _aim(game, player, boss.center, tolerance: 4);
-      if (game.debugGrounded &&
-          (_stuck > .10 && (player.center.dx - boss.center).abs() > 7 ||
-              boss.phase == BossPhase.exposed && !_jumpingAtBoss ||
-              boss.hazards.any((rect) => rect.inflate(12).overlaps(player)))) {
-        game.jump();
-        _jumpingAtBoss =
-            boss.phase == BossPhase.exposed &&
-            (player.center.dx - boss.center).abs() <= 24;
-        _stuck = 0;
-      }
+      _fightKing(game, boss, player);
       return;
     }
     if (boss.phase == BossPhase.exposed) {
@@ -291,6 +282,59 @@ class AdventureControls {
     }
     if (game.debugGrounded && _stuck > .12) game.jump();
     _aim(game, player, standby, tolerance: 5);
+  }
+
+  void _fightKing(CravGame game, ArenaBoss boss, Rect player) {
+    final x = player.center.dx - boss.start;
+    final exposed = boss.phase == BossPhase.exposed;
+    void aim(double target) {
+      final speed = game.debugVelocity.dx;
+      final stoppingX =
+          x + speed * speed.abs() / (game.debugGrounded ? 2200 : 1320);
+      game.left = stoppingX > target + 2;
+      game.right = stoppingX < target - 2;
+    }
+
+    if (!game.debugGrounded) {
+      if (boss.phase == BossPhase.hurt) _kingLanding = 289;
+      aim(_kingLanding ?? x);
+      return;
+    }
+
+    _kingLanding = null;
+    if (player.bottom <= 112 || (x > 260 && player.bottom <= 133)) {
+      final onRight = x > 260;
+      final collapsing = game.debugSolids.any(
+        (solid) =>
+            solid.top == player.bottom &&
+            solid.overlaps(player.translate(0, 1)) &&
+            boss.willCollapse(solid),
+      );
+      if (collapsing) {
+        _kingLanding = onRight ? 218 : 289;
+        aim(_kingLanding!);
+        game.jump();
+        return;
+      }
+      final standby = onRight ? 289.0 : 213.0;
+      _kingLanding = exposed ? 248 : standby;
+      aim(_kingLanding!);
+      return;
+    }
+
+    final (approach, landing) = switch (player.bottom) {
+      <= 133 => (160.0, 211.0),
+      <= 155 => (101.0, 160.0),
+      _ when x > 260 => (290.0, 289.0),
+      _ => (53.0, 101.0),
+    };
+    aim(approach);
+    if ((x - approach).abs() < 5 ||
+        boss.hazards.any((hazard) => hazard.inflate(11).overlaps(player))) {
+      _kingLanding = (x - approach).abs() < 12 ? landing : x;
+      aim(_kingLanding!);
+      game.jump();
+    }
   }
 
   void _fightForest(CravGame game, ArenaBoss boss, Rect player, bool dodge) {

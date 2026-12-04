@@ -13,6 +13,11 @@ class MainActivity : FlutterActivity() {
                 val previous = prefs.getInt("distance", 0)
                 when (call.method) {
                     "read" -> result.success(previous)
+                    "readAudioSettings" -> result.success(prefs.getString("audioSettings", null))
+                    "writeAudioSettings" -> {
+                        prefs.edit().putString("audioSettings", call.arguments as? String).apply()
+                        result.success(null)
+                    }
                     "readValleyFragment" -> result.success(prefs.getBoolean("valleyFragment", false))
                     "saveValleyFragment" -> {
                         prefs.edit().putBoolean("valleyFragment", true).apply()
